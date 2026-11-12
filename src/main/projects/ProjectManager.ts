@@ -1,7 +1,7 @@
 import { readFileRetrying } from '../fs/readRetry'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
 import { parse, stringify } from 'yaml'
 import { projectConfigSchema, type ProjectConfig } from '@shared/project'
@@ -143,6 +143,21 @@ export class ProjectManager {
       .prepare('UPDATE projects SET name = ?, color = ?, permission_default = ? WHERE id = ?')
       .run(name, color, permissionDefault, id)
     return { ...project, name, color, permissionDefault }
+  }
+
+  /** Aponta o projeto para a pasta nova, depois que a pessoa a moveu de lugar no computador. */
+  relocate(id: string, path: string): Project {
+    const project = this.get(id)
+    const target = resolve(path)
+    if (target === project.path) return project
+    if (!existsSync(target) || !statSync(target).isDirectory())
+      throw new Error(`Pasta não encontrada: ${target}`)
+    const other = this.db
+      .prepare('SELECT * FROM projects WHERE path = ? AND id != ?')
+      .get(target, id) as ProjectRow | undefined
+    if (other) throw new Error(`Esta pasta já está no Clawos como o projeto "${other.name}".`)
+    this.db.prepare('UPDATE projects SET path = ? WHERE id = ?').run(target, id)
+    return { ...project, path: target }
   }
 
   // -------------------------------------------------------------------------

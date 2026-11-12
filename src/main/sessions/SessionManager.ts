@@ -5,6 +5,7 @@ import { applyEvent, createChatState, type ChatState } from '@shared/chat'
 import type {
   AgentId,
   MergeResult,
+  Project,
   SessionConfigChoice,
   SessionConfigOption,
   SessionEvent,
@@ -14,6 +15,7 @@ import type {
   WorktreeDiff,
 } from '@shared/types'
 import { AgentSession } from '../agents/AgentSession'
+import { carryClaudeHistory } from '../agents/claudeHistory'
 import { getAgent, type GlobalMcp } from '../agents/registry'
 import { compile, type CompiledSession } from '../compiler/ConfigCompiler'
 import { materialize } from '../compiler/materialize'
@@ -198,6 +200,23 @@ export class SessionManager {
     if (stored.worktree) await this.deps.worktrees.discard(stored.projectPath, stored.worktree)
     this.deps.repo.delete(id)
     this.changed(stored.summary.projectId)
+  }
+
+  /**
+   * Troca a pasta do projeto (a pessoa a moveu no computador). As conversas abertas são
+   * encerradas e religam na pasta nova ao serem reabertas.
+   */
+  async relocateProject(projectId: string, path: string): Promise<Project> {
+    const before = this.deps.projects.get(projectId)
+    const project = this.deps.projects.relocate(projectId, path)
+    if (project.path === before.path) return project
+    const stored = this.deps.repo.list(projectId)
+    for (const { summary } of stored) this.stop(summary.id)
+    const worktrees = stored.flatMap((s) => (s.worktree ? [s.worktree.path] : []))
+    await this.deps.worktrees.repair(project.path, worktrees)
+    carryClaudeHistory(before.path, project.path)
+    this.changed(projectId)
+    return project
   }
 
   // -------------------------------------------------------------------------

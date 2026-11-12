@@ -418,7 +418,7 @@ export function describeError(error: unknown): string {
 
 function folderMissing(path: string): Error {
   return new Error(
-    `A pasta desta conversa não foi encontrada: ${path}\nSe o projeto foi movido ou apagado, remova-o da barra lateral e adicione a pasta nova.`,
+    `A pasta desta conversa não foi encontrada: ${path}\nSe o projeto foi movido, informe o novo local em Configurações do projeto → Geral → Local da pasta.`,
   )
 }
 

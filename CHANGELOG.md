@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2
+
+- **Mudar o local da pasta do projeto**: moveu a pasta do projeto no computador? Em Configurações do projeto → Geral → **Local da pasta**, clique em "Alterar…" e escolha o novo local. O projeto continua com as conversas, tarefas, segredos e configurações. As conversas abertas são encerradas e religam na pasta nova ao serem reabertas; as worktrees isoladas são religadas ao repositório e o Claude continua as conversas com o contexto anterior. Se a pasta de uma conversa não for encontrada, a mensagem agora indica essa opção.
+
 ## 0.8.1
 
 - **PostHog** e **Resend** no catálogo de MCPs (servidores oficiais), nos projetos e em "MCPs em todos os projetos". PostHog: analytics, funis, feature flags, gravações de sessão, erros e SQL. Resend: enviar e-mails, domínios, contatos, audiências e broadcasts. Os dois conectam com login na sua conta pelo navegador.

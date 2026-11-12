@@ -241,6 +241,7 @@ export function registerIpcHandlers(): void {
     projects.create(input, (id, name, value) => secrets.set(id, name, value)),
   )
   handle('projects:update', (id, patch) => projects.update(id, patch))
+  handle('projects:relocate', (id, path) => sessions.relocateProject(id, path))
   handle('projects:reorder', (ids) => projects.reorder(ids))
   handle('projects:arrange', (items) => projects.arrange(items))
   handle('folders:list', () => projects.listFolders())

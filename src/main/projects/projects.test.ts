@@ -33,6 +33,17 @@ describe('ProjectManager', () => {
     expect(projects.list()).toHaveLength(1)
   })
 
+  it('troca a pasta do projeto movido, sem aceitar pasta inexistente ou de outro projeto', () => {
+    const a = projects.add(tempDir())
+    const b = projects.add(tempDir())
+    const moved = tempDir()
+    expect(projects.relocate(a.id, `${moved}/`).path).toBe(moved)
+    expect(projects.get(a.id).path).toBe(moved)
+    expect(() => projects.relocate(a.id, join(moved, 'nao-existe'))).toThrow(/não encontrada/)
+    expect(() => projects.relocate(a.id, b.path)).toThrow(/já está no Clawos/)
+    expect(projects.get(a.id).path).toBe(moved)
+  })
+
   it('pastas: cria no topo, agrupa projetos, reordena e apaga devolvendo os projetos', () => {
     const a = projects.add(tempDir())
     const b = projects.add(tempDir())

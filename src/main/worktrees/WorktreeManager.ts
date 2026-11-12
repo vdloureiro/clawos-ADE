@@ -157,6 +157,15 @@ export class WorktreeManager {
     }
   }
 
+  /**
+   * Religa as worktrees ao repositório depois que a pasta do projeto mudou de lugar
+   * (o `.git` de cada worktree aponta para o caminho antigo do repositório).
+   */
+  async repair(repoPath: string, paths: string[]): Promise<void> {
+    const existing = paths.filter((p) => existsSync(p))
+    if (existing.length > 0) await git(repoPath, ['worktree', 'repair', ...existing])
+  }
+
   /** Remove a worktree e a branch, descartando as alterações. */
   async discard(repoPath: string, info: WorktreeInfo): Promise<void> {
     await git(repoPath, ['worktree', 'remove', '--force', info.path])

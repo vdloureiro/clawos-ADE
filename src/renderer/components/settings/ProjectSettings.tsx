@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, FolderPlus, KeyRound, Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  AlertTriangle,
+  FolderOpen,
+  FolderPlus,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import type { McpTestResult, ProjectConfigResult } from '@shared/ipc'
 import type { CatalogSelection } from '@shared/mcpCatalog'
 import { SKILL_CATALOG, skillInstallPath } from '@shared/skillCatalog'
@@ -44,6 +53,7 @@ export function ProjectSettings({
   onClose: () => void
 }) {
   const project = useProjectsStore((s) => s.projects.find((p) => p.id === projectId))
+  const projectPath = project?.path
   const [tab, setTab] = useState<Tab>(() => useUiStore.getState().settingsTab)
   const [loaded, setLoaded] = useState<ProjectConfigResult | null>(null)
   const [draft, setDraft] = useState<ProjectConfig>({})
@@ -76,7 +86,8 @@ export function ProjectSettings({
     return () => {
       cancelled = true
     }
-  }, [fetchAll])
+    // A pasta mudar de lugar (Geral → Local da pasta) recarrega o project.yaml dela.
+  }, [fetchAll, projectPath])
 
   const dirty = loaded !== null && JSON.stringify(loaded.config) !== JSON.stringify(draft)
 
@@ -188,6 +199,7 @@ function GeneralTab({ project, draft, setDraft }: DraftProps & { project: Projec
 
   return (
     <div className="max-w-lg space-y-4">
+      <FolderLocation project={project} />
       <div className="space-y-1">
         <Label>Nome no project.yaml</Label>
         <Input
@@ -296,6 +308,44 @@ function GeneralTab({ project, draft, setDraft }: DraftProps & { project: Projec
           </span>
         </span>
       </label>
+    </div>
+  )
+}
+
+function FolderLocation({ project }: { project: Project }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const change = async () => {
+    const path = await pickFolder(`Novo local de ${project.name}`)
+    if (!path) return
+    setBusy(true)
+    setError(null)
+    try {
+      await useProjectsStore.getState().relocate(project.id, path)
+    } catch (e) {
+      setError(
+        (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      <Label>Local da pasta</Label>
+      <div className="flex gap-2">
+        <Input readOnly value={project.path} className="font-mono text-xs" title={project.path} />
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void change()}>
+          {busy ? <Loader2 className="animate-spin" /> : <FolderOpen />} Alterar…
+        </Button>
+      </div>
+      {error && <p className="text-[11px] text-red-600">{error}</p>}
+      <p className="text-[11px] text-muted-foreground">
+        Moveu a pasta do projeto no computador? Escolha o novo local. As conversas abertas são
+        encerradas e continuam na pasta nova ao serem reabertas.
+      </p>
     </div>
   )
 }

@@ -28,6 +28,8 @@ interface ProjectsState {
     id: string,
     patch: { name?: string; color?: string; permissionDefault?: PermissionDefault | null },
   ) => Promise<void>
+  /** Aponta o projeto para a pasta nova, depois que ela foi movida no computador. */
+  relocate: (id: string, path: string) => Promise<void>
   reorder: (ids: string[]) => Promise<void>
   /** Grava a nova ordem da barra lateral (já atualiza a tela antes do disco). */
   arrange: (items: SidebarArrangement) => Promise<void>
@@ -75,6 +77,11 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
 
   update: async (id, patch) => {
     const updated = await window.clawos.invoke('projects:update', id, patch)
+    set((s) => ({ projects: s.projects.map((p) => (p.id === id ? updated : p)) }))
+  },
+
+  relocate: async (id, path) => {
+    const updated = await window.clawos.invoke('projects:relocate', id, path)
     set((s) => ({ projects: s.projects.map((p) => (p.id === id ? updated : p)) }))
   },
 

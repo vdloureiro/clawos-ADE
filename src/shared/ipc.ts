@@ -127,6 +127,8 @@ export interface InvokeChannels {
   }
   /** Apaga a pasta (os projetos voltam soltos; nada é apagado do disco). */
   'folders:delete': { args: [id: string]; result: void }
+  /** Troca a pasta do projeto (ela foi movida no computador). Encerra as conversas abertas. */
+  'projects:relocate': { args: [id: string, path: string]; result: Project }
   'projects:reorder': { args: [ids: string[]]; result: void }
   'projects:remove': { args: [id: string]; result: void }
   'projects:getConfig': { args: [id: string]; result: ProjectConfigResult }
