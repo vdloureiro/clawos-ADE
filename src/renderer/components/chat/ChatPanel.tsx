@@ -13,6 +13,7 @@ import { ChatInput, type SendPayload } from './ChatInput'
 import { organizeTasksPrompt, turnEnds } from '@/lib/chatTurns'
 import { Markdown } from './Markdown'
 import { McpSessionDialog } from './McpSessionDialog'
+import { PermissionsDialog } from './PermissionsDialog'
 import { MessageActions, PinnedBanner } from './MessageActions'
 import { PermissionCard } from './PermissionCard'
 import { PlanView } from './PlanView'
@@ -40,6 +41,7 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
   const branch = summary?.mode === 'worktree' ? null : summary?.branch
   const [editingTitle, setEditingTitle] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
 
@@ -247,7 +249,11 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
           onSend={send}
           onStop={stop}
           commands={chat.commands}
-          onClawosCommand={(name) => name === 'mcp' && setMcpOpen(true)}
+          agentId={info.agentId}
+          onClawosCommand={(name) => {
+            if (name === 'mcp') setMcpOpen(true)
+            if (name === 'permissions') setPermissionsOpen(true)
+          }}
         />
         {mcpOpen && (
           <McpSessionDialog
@@ -256,6 +262,13 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
             onSendToAgent={(text) => send({ text, attachments: [] })}
             onRestart={() => void restart(sessionId)}
             onClose={() => setMcpOpen(false)}
+          />
+        )}
+        {permissionsOpen && (
+          <PermissionsDialog
+            sessionId={sessionId}
+            onRestart={() => void restart(sessionId)}
+            onClose={() => setPermissionsOpen(false)}
           />
         )}
       </div>

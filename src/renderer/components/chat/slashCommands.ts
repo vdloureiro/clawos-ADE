@@ -1,13 +1,33 @@
-import type { SlashCommand } from '@shared/types'
+import type { AgentId, SlashCommand } from '@shared/types'
 
-/** Comandos que o próprio Clawos atende (abrem uma tela em vez de ir para o agente). */
-export const CLAWOS_COMMANDS: (SlashCommand & { clawos: true })[] = [
+type ClawosCommand = SlashCommand & { clawos: true; agents?: AgentId[] }
+
+/**
+ * Comandos que o próprio Clawos atende (abrem uma tela em vez de ir para o agente): são
+ * telas interativas do terminal que não existem dentro de uma conversa ACP.
+ */
+export const CLAWOS_COMMANDS: ClawosCommand[] = [
   {
     name: 'mcp',
     description: 'Ver os MCPs desta conversa: status, login e reconectar',
     clawos: true,
   },
+  {
+    name: 'permissions',
+    description: 'Ver e editar as permissões do Claude: permitir, perguntar e negar',
+    clawos: true,
+    agents: ['claude'],
+  },
 ]
+
+const ownCommands = (agentId?: AgentId) =>
+  CLAWOS_COMMANDS.filter((c) => !c.agents || (agentId && c.agents.includes(agentId)))
+
+/** Mensagem que é só um comando do Clawos (ex.: "/permissions"): o nome dele, ou null. */
+export function clawosCommand(text: string, agentId?: AgentId): string | null {
+  const match = /^\/(\S+)$/.exec(text.trim())
+  return ownCommands(agentId).find((c) => c.name === match?.[1])?.name ?? null
+}
 
 export type MenuCommand = SlashCommand & { clawos?: boolean }
 
@@ -23,9 +43,14 @@ export function slashQuery(text: string): string | null {
 }
 
 /** Comandos do Clawos + os do agente, filtrados: quem começa com o termo vem primeiro. */
-export function filterCommands(agent: SlashCommand[], query: string): MenuCommand[] {
-  const ours = new Set(CLAWOS_COMMANDS.map((c) => c.name))
-  const all: MenuCommand[] = [...CLAWOS_COMMANDS, ...agent.filter((c) => !ours.has(c.name))]
+export function filterCommands(
+  agent: SlashCommand[],
+  query: string,
+  agentId?: AgentId,
+): MenuCommand[] {
+  const own = ownCommands(agentId)
+  const ours = new Set(own.map((c) => c.name))
+  const all: MenuCommand[] = [...own, ...agent.filter((c) => !ours.has(c.name))]
   const key = (c: SlashCommand) => c.name.replace(/^\$/, '').toLowerCase()
   const starts = all.filter((c) => key(c).startsWith(query))
   const contains = all.filter((c) => !key(c).startsWith(query) && key(c).includes(query))

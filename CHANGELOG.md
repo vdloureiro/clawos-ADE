@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.3
+
+- **/permissions no chat do Claude**: no terminal, o `/permissions` do Claude Code abre uma tela interativa que não existe dentro de uma conversa. Agora o Clawos atende o comando (digitado ou escolhido no menu do "/") com uma tela própria: abas **Permitir**, **Perguntar** e **Negar**, com as regras atuais, botão de remover e campo para adicionar (ex.: `Bash(npm run test:*)`, `Edit`, `Read(./.env)`, `mcp__github`). A regra é gravada onde você escolher: só neste computador (`.claude/settings.local.json`), compartilhada no git (`.claude/settings.json`) ou em todos os projetos (`~/.claude/settings.json`). O resto das configurações nesses arquivos é mantido.
+
 ## 0.8.2
 
 - **Mudar o local da pasta do projeto**: moveu a pasta do projeto no computador? Em Configurações do projeto → Geral → **Local da pasta**, clique em "Alterar…" e escolha o novo local. O projeto continua com as conversas, tarefas, segredos e configurações. As conversas abertas são encerradas e religam na pasta nova ao serem reabertas; as worktrees isoladas são religadas ao repositório e o Claude continua as conversas com o contexto anterior. Se a pasta de uma conversa não for encontrada, a mensagem agora indica essa opção.

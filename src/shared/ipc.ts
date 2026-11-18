@@ -3,6 +3,7 @@
  * Todo canal novo é declarado aqui; preload e main só aceitam canais desta lista.
  */
 import type { ChatState } from './chat'
+import type { PermissionFile, PermissionRules, PermissionScope } from './permissions'
 import type { McpServerConfig, ProjectConfig } from './project'
 import type {
   AgentId,
@@ -207,6 +208,12 @@ export interface InvokeChannels {
   'pins:remove': { args: [id: string]; result: void }
   /** Abre um shell (o terminal integrado) na pasta do projeto. Retorna o id do terminal. */
   'terminal:open': { args: [projectId: string, cols: number, rows: number]; result: string }
+  /** Regras de permissão do Claude que valem nesta conversa (o `/permissions`). */
+  'session:permissionRules': { args: [sessionId: string]; result: PermissionFile[] }
+  'session:savePermissionRules': {
+    args: [sessionId: string, scope: PermissionScope, rules: PermissionRules]
+    result: PermissionFile[]
+  }
   'session:stop': { args: [sessionId: string]; result: void }
   'session:restart': { args: [sessionId: string]; result: ChatState }
   'session:delete': { args: [sessionId: string]; result: void }

@@ -236,6 +236,12 @@ export class SessionManager {
     return result
   }
 
+  /** Pasta onde o agente da conversa trabalha (a worktree, nas sessões isoladas). */
+  cwdOf(id: string): { cwd: string; projectId: string } {
+    const { summary } = this.deps.repo.get(id)
+    return { cwd: summary.cwd, projectId: summary.projectId }
+  }
+
   worktreePath(id: string): string {
     return this.requireWorktree(id).worktree.path
   }

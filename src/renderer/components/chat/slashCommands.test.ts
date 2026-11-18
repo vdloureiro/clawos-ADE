@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commandText, filterCommands, slashQuery } from './slashCommands'
+import { clawosCommand, commandText, filterCommands, slashQuery } from './slashCommands'
 
 describe('menu de comandos /', () => {
   it('abre só enquanto se digita o nome do comando', () => {
@@ -30,5 +30,17 @@ describe('menu de comandos /', () => {
     expect(commandText(skill)).toBe('$firecrawl')
     expect(commandText({ name: 'compact', description: '' })).toBe('/compact')
     expect(filterCommands([skill], 'fire')[0]?.name).toBe('$firecrawl')
+  })
+
+  it('/permissions é do Clawos só nas conversas com o Claude', () => {
+    expect(filterCommands([], 'perm', 'claude')[0]).toMatchObject({
+      name: 'permissions',
+      clawos: true,
+    })
+    expect(filterCommands([], 'perm', 'codex')).toEqual([])
+    expect(clawosCommand(' /permissions ', 'claude')).toBe('permissions')
+    expect(clawosCommand('/permissions', 'codex')).toBeNull()
+    expect(clawosCommand('/mcp', 'codex')).toBe('mcp')
+    expect(clawosCommand('/mcp reconnect github', 'claude')).toBeNull()
   })
 })

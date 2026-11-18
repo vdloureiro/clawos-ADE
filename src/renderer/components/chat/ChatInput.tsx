@@ -8,13 +8,19 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { ArrowUp, AtSign, FileText, ImageIcon, Paperclip, Square, X } from 'lucide-react'
-import type { SessionConfigOption, SlashCommand } from '@shared/types'
+import type { AgentId, SessionConfigOption, SlashCommand } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { isRemote, pickFiles as pickSystemFiles, uploadFiles } from '@/lib/platform'
 import { ConfigPickers } from './ConfigPickers'
 import { filterFiles, mentionAt, type Mention } from './mentions'
-import { commandText, filterCommands, slashQuery, type MenuCommand } from './slashCommands'
+import {
+  clawosCommand,
+  commandText,
+  filterCommands,
+  slashQuery,
+  type MenuCommand,
+} from './slashCommands'
 import { VoiceButton } from './VoiceButton'
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i
@@ -36,6 +42,7 @@ export function ChatInput({
   onSend,
   onStop,
   commands = [],
+  agentId,
   onClawosCommand,
 }: {
   disabled: boolean
@@ -51,6 +58,8 @@ export function ChatInput({
   onStop: () => void
   /** Comandos de barra que o agente oferece (menu do "/"). */
   commands?: SlashCommand[]
+  /** Agente da conversa: alguns comandos do Clawos são só de um agente (ex.: `/permissions`). */
+  agentId?: AgentId
   /** Comando que o Clawos atende sozinho (ex.: `/mcp`). */
   onClawosCommand?: (name: string) => void
 }) {
@@ -154,8 +163,8 @@ export function ChatInput({
   const [slashClosed, setSlashClosed] = useState(false)
   const query = slashClosed ? null : slashQuery(text)
   const slashItems = useMemo(
-    () => (query === null ? [] : filterCommands(commands, query)),
-    [commands, query],
+    () => (query === null ? [] : filterCommands(commands, query, agentId)),
+    [commands, query, agentId],
   )
 
   const pickCommand = (command: MenuCommand) => {
@@ -199,9 +208,10 @@ export function ChatInput({
   const send = () => {
     const value = text.trim()
     // "/mcp" sozinho abre a tela do Clawos; "/mcp reconnect x" etc. vão para o agente.
-    if (value === '/mcp' && onClawosCommand) {
+    const own = clawosCommand(value, agentId)
+    if (own && onClawosCommand) {
       setText('')
-      onClawosCommand('mcp')
+      onClawosCommand(own)
       return
     }
     if ((!value && attachments.length === 0) || disabled || working) return

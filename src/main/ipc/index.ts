@@ -9,6 +9,7 @@ import { catalogEntry, needsClaudeLogin } from '@shared/mcpCatalog'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, systemPreferences } from 'electron'
 import type { InvokeArgs, InvokeChannel, InvokeResult } from '@shared/ipc'
 import packageJson from '../../../package.json'
+import { readPermissions, savePermissions } from '../agents/claudePermissions'
 import { detectAll, resolveCli } from '../agents/detect'
 import { getAgent, installProcess } from '../agents/registry'
 import { getShellEnv, which } from '../agents/shellEnv'
@@ -361,6 +362,16 @@ export function registerIpcHandlers(): void {
   handle('pins:list', (sessionId) => pins.list(sessionId))
   handle('pins:add', (sessionId, itemIndex, text) => pins.add(sessionId, itemIndex, text))
   handle('pins:remove', (id) => pins.remove(id))
+  const permissionRules = (id: string) => {
+    const { cwd, projectId } = sessions.cwdOf(id)
+    const { config } = projects.readConfig(projects.get(projectId).path)
+    return readPermissions(cwd, config.agents?.['claude']?.inheritUserConfig === true)
+  }
+  handle('session:permissionRules', (id) => permissionRules(id))
+  handle('session:savePermissionRules', (id, scope, rules) => {
+    savePermissions(sessions.cwdOf(id).cwd, scope, rules)
+    return permissionRules(id)
+  })
   handle('session:stop', (id) => sessions.stop(id))
   handle('session:restart', (id) => sessions.restart(id))
   handle('session:delete', (id) => sessions.delete(id))
