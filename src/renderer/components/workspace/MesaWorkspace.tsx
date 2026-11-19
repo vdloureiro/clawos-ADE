@@ -32,11 +32,13 @@ import { ErrorBoundary } from '@/components/ui/error-boundary'
 import {
   addToMesa,
   applyBuiltInPreset,
+  autoPruneEmptyGroups,
   BUILT_IN_PRESETS,
   getDock,
   isSessionDrag,
   MESA_DOCK,
   openInDock,
+  pruneEmptyGroups,
   readSessionDrag,
   registerDock,
   sessionTitle,
@@ -45,6 +47,7 @@ import {
 } from '@/lib/dock'
 import { isFilePanel } from '@/lib/filePanels'
 import { sanitizeLayout } from '@/lib/layout'
+import { usePanelVisible } from '@/lib/usePanelVisible'
 import { cn } from '@/lib/utils'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
@@ -55,10 +58,17 @@ import { FileTab, STATUS_DOT } from './DockWorkspace'
 // ---------------------------------------------------------------------------
 // Painéis e abas
 
-function MesaChatPanel({ params }: IDockviewPanelProps<{ sessionId: string }>) {
+function MesaChatPanel({ api, params }: IDockviewPanelProps<{ sessionId: string }>) {
+  // Fora da Mesa (ou em aba inativa) o painel congela; veja `useChat`.
+  const tabVisible = usePanelVisible(api)
+  const mesaVisible = useUiStore((s) => s.view.kind === 'mesa')
   return (
     <ErrorBoundary label="Este painel encontrou um erro.">
-      <ChatPanel sessionId={params.sessionId} dockId={MESA_DOCK} />
+      <ChatPanel
+        sessionId={params.sessionId}
+        dockId={MESA_DOCK}
+        visible={tabVisible && mesaVisible}
+      />
     </ErrorBoundary>
   )
 }
@@ -87,14 +97,18 @@ function MesaFilePanel({ api, params }: IDockviewPanelProps<MesaFileParams>) {
 
 /** Aba da Mesa: a cor e o nome do projeto vêm antes do título, para não confundir conversas. */
 function MesaChatTab({ api, params }: IDockviewPanelHeaderProps<{ sessionId: string }>) {
-  const chat = useSessionsStore((s) => s.chats[params.sessionId])
+  // Seletores de valores simples: a aba não re-renderiza a cada pedaço de texto do agente.
+  const status = useSessionsStore((s) => s.chats[params.sessionId]?.status)
+  const agentId = useSessionsStore((s) => s.chats[params.sessionId]?.info.agentId)
+  const title = useSessionsStore((s) => s.chats[params.sessionId]?.info.title)
+  const projectId = useSessionsStore((s) => s.chats[params.sessionId]?.info.projectId)
   const project = useProjectsStore((s) =>
-    chat ? s.projects.find((p) => p.id === chat.info.projectId) : undefined,
+    projectId ? s.projects.find((p) => p.id === projectId) : undefined,
   )
   return (
     <div
       className="group flex h-full max-w-72 items-center gap-1.5 pr-1.5 pl-2.5 text-xs"
-      title={project ? `${project.name} · ${chat?.info.title ?? ''}` : api.title}
+      title={project ? `${project.name} · ${title ?? ''}` : api.title}
     >
       {project && (
         <span
@@ -108,17 +122,15 @@ function MesaChatTab({ api, params }: IDockviewPanelHeaderProps<{ sessionId: str
           <span className="truncate">{project.name}</span>
         </span>
       )}
-      <span
-        className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT[chat?.status ?? 'starting'])}
-      />
-      {chat && (
+      <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT[status ?? 'starting'])} />
+      {agentId && (
         <AgentLogo
-          agentId={chat.info.agentId}
+          agentId={agentId}
           className="size-3 shrink-0 text-foreground/80"
-          aria-label={AGENT_META[chat.info.agentId].name}
+          aria-label={AGENT_META[agentId].name}
         />
       )}
-      <span className="truncate">{chat?.info.title ?? api.title}</span>
+      <span className="truncate">{title ?? api.title}</span>
       <button
         type="button"
         className="ml-0.5 rounded p-0.5 opacity-0 group-hover:opacity-70 hover:bg-accent hover:opacity-100"
@@ -224,6 +236,7 @@ export function MesaWorkspace({ visible }: { visible: boolean }) {
             .map((s) => s.id),
         )
         api.fromJSON(sanitizeLayout(JSON.parse(json), (id) => known.has(id), sessionTitle))
+        pruneEmptyGroups(api)
         for (const panel of api.panels) if (!isFilePanel(panel.id)) void sessions.load(panel.id)
       } catch {
         api.clear()
@@ -258,6 +271,7 @@ export function MesaWorkspace({ visible }: { visible: boolean }) {
         position: event.position as MesaDropPosition,
       })
     })
+    autoPruneEmptyGroups(api)
     registerDock(MESA_DOCK, api)
   }
 
@@ -265,9 +279,10 @@ export function MesaWorkspace({ visible }: { visible: boolean }) {
 
   // Tira da Mesa conversas apagadas (ou de projetos removidos) e mantém os títulos em dia.
   const summaries = useSessionsStore((s) => s.summaries)
-  const chats = useSessionsStore((s) => s.chats)
   const projects = useProjectsStore((s) => s.projects)
   useEffect(() => {
+    // Lido na hora (sem assinar): `chats` muda a cada evento de streaming.
+    const chats = useSessionsStore.getState().chats
     const api = apiRef.current
     if (!api) return
     for (const panel of [...api.panels]) {
@@ -286,7 +301,7 @@ export function MesaWorkspace({ visible }: { visible: boolean }) {
         panel.api.setTitle(summary.title)
       }
     }
-  }, [summaries, chats, projects])
+  }, [summaries, projects])
 
   const empty = count === 0
 
@@ -465,8 +480,11 @@ function useOutsideClose(open: boolean, close: () => void) {
 export function MesaHeader() {
   const ids = useUiStore((s) => s.mesaSessions)
   const count = ids.length
-  const chats = useSessionsStore((s) => s.chats)
-  const projectCount = new Set(ids.map((id) => chats[id]?.info.projectId).filter(Boolean)).size
+  // Conta projetos pelas listas de conversas (mudam pouco), não pelos chats em streaming.
+  const projectCount = useSessionsStore(
+    (s) =>
+      Object.entries(s.summaries).filter(([, list]) => list.some((x) => ids.includes(x.id))).length,
+  )
 
   return (
     <>

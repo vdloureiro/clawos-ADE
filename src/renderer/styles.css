@@ -246,3 +246,10 @@
     animation: none;
   }
 }
+
+/* Mensagens do chat fora da tela: o navegador pula layout e pintura até elas aparecerem
+   (conversas longas deixam de pesar ao redimensionar e arrastar painéis). */
+.clawos-chat-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}

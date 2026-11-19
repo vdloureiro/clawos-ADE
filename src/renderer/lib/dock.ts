@@ -59,6 +59,41 @@ export function getDock(projectId: string): DockviewApi | undefined {
   return apis.get(projectId)
 }
 
+/**
+ * Remove grupos sem nenhuma aba (vagas de preset não usadas, conversas apagadas de um
+ * layout salvo), para a divisão não ficar sobrando na tela. Mantém um grupo se todos
+ * estiverem vazios — é ele que mostra o "Nenhum agente neste painel".
+ */
+export function pruneEmptyGroups(api: DockviewApi): void {
+  const empty = api.groups.filter((g) => g.panels.length === 0)
+  if (empty.length === 0) return
+  const keep = empty.length === api.groups.length ? empty[0] : undefined
+  for (const group of empty) if (group !== keep) api.removeGroup(group)
+}
+
+/**
+ * Liga a poda automática: sempre que um painel fecha, some também a divisão vazia.
+ * Adiada para o fim da operação em curso (arrastes e presets mexem em vários grupos).
+ */
+export function autoPruneEmptyGroups(api: DockviewApi): void {
+  let scheduled = false
+  api.onDidRemovePanel(() => {
+    // Aplicando um preset: as vagas vazias são de propósito (para receber agentes).
+    if (scheduled || applyingPreset.has(api)) return
+    scheduled = true
+    setTimeout(() => {
+      scheduled = false
+      try {
+        pruneEmptyGroups(api)
+      } catch {
+        // Dock desmontado no meio do caminho: nada a podar.
+      }
+    }, 0)
+  })
+}
+
+const applyingPreset = new WeakSet<DockviewApi>()
+
 export function sessionTitle(sessionId: string): string {
   const all = Object.values(useSessionsStore.getState().summaries).flat()
   return all.find((s) => s.id === sessionId)?.title ?? 'Conversa'
@@ -281,6 +316,7 @@ export function applyBuiltInPreset(projectId: string, preset: BuiltInPreset): vo
   if (!api) return
   const ids = openSessions(api)
   const params = panelParams(api)
+  applyingPreset.add(api)
   api.clear()
 
   const g1 = api.addGroup()
@@ -300,6 +336,7 @@ export function applyBuiltInPreset(projectId: string, preset: BuiltInPreset): vo
   }
   ids.forEach((id, index) => placePanel(api, id, groups[index % groups.length]!.id, params.get(id)))
   if (preset === 'oneTwo') g1.api.setSize({ width: Math.round(api.width * 0.58) })
+  applyingPreset.delete(api)
 }
 
 export function applySavedPreset(projectId: string, json: string): void {
@@ -309,7 +346,12 @@ export function applySavedPreset(projectId: string, json: string): void {
   const layout = remapLayout(JSON.parse(json), openSessions(api), sessionTitle)
   for (const [id, panel] of Object.entries(layout.panels))
     panel.params = { ...params.get(id), ...panel.params }
-  api.fromJSON(layout)
+  applyingPreset.add(api)
+  try {
+    api.fromJSON(layout)
+  } finally {
+    applyingPreset.delete(api)
+  }
 }
 
 export function currentLayoutJson(projectId: string): string | null {

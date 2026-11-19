@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Folder, GitBranch, Loader2, RotateCcw, Square } from 'lucide-react'
 import { AGENT_META } from '@shared/agents'
 import type { PinnedMessage, SessionStatus } from '@shared/types'
@@ -7,7 +7,7 @@ import { FileLink, FileLinkProvider } from '@/components/files/FileLinks'
 import { Button } from '@/components/ui/button'
 import type { ChatItem } from '@shared/chat'
 import { cn } from '@/lib/utils'
-import { useSessionsStore } from '@/stores/sessions'
+import { useChat, useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
 import { ChatInput, type SendPayload } from './ChatInput'
 import { organizeTasksPrompt, turnEnds } from '@/lib/chatTurns'
@@ -33,12 +33,15 @@ const STATUS: Record<SessionStatus, { label: string; className: string }> = {
 export function ChatPanel({
   sessionId,
   dockId,
+  visible = true,
 }: {
   sessionId: string
+  /** Painel à vista? Escondido, ele congela (não re-renderiza a cada evento do agente). */
+  visible?: boolean
   /** Dock onde o painel está (a Mesa), para arquivos abrirem ao lado da conversa. */
   dockId?: string
 }) {
-  const chat = useSessionsStore((s) => s.chats[sessionId])
+  const chat = useChat(sessionId, visible)
   const rename = useSessionsStore((s) => s.rename)
   const restart = useSessionsStore((s) => s.restart)
   const openGlobalSettings = useUiStore((s) => s.setGlobalSettingsOpen)
@@ -61,7 +64,28 @@ export function ChatPanel({
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
-  }, [chat?.items])
+  }, [chat?.items, visible])
+
+  // As mensagens fora da tela não são desenhadas (content-visibility) e ganham a altura
+  // real quando aparecem; acompanha o crescimento para continuar colado no fim.
+  const contentRef = useRef<HTMLDivElement>(null)
+  const loaded = chat !== undefined
+  useEffect(() => {
+    const content = contentRef.current
+    if (!content) return
+    const observer = new ResizeObserver(() => {
+      const el = scrollRef.current
+      if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [loaded])
+
+  const respond = useCallback(
+    (requestId: string, optionId: string | null) =>
+      void window.clawos.invoke('session:permission', sessionId, requestId, optionId),
+    [sessionId],
+  )
 
   useEffect(() => {
     stickToBottom.current = true
@@ -118,9 +142,6 @@ export function ChatPanel({
     el.classList.add('clawos-flash')
     setTimeout(() => el.classList.remove('clawos-flash'), 1600)
   }
-  const respond = (requestId: string, optionId: string | null) =>
-    void window.clawos.invoke('session:permission', sessionId, requestId, optionId)
-
   return (
     <FileLinkProvider
       value={{ projectId: info.projectId, cwd: info.cwd, panelId: sessionId, dockId }}
@@ -183,7 +204,7 @@ export function ChatPanel({
 
         <PinnedBanner pins={pins} onJump={jumpTo} onUnpin={(pin) => void unpin(pin)} />
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-4">
+          <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-4">
             {status === 'starting' && allItems.length === 0 && (
               <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" /> Iniciando sessão com o{' '}
@@ -196,12 +217,16 @@ export function ChatPanel({
                 <div
                   key={`${item.kind}-${item.id}-${index}`}
                   data-item={index}
-                  className="rounded-md"
+                  className={cn(
+                    'rounded-md',
+                    // O fim da conversa fica sempre desenhado (é onde o streaming acontece).
+                    index < allItems.length - 3 && 'clawos-chat-item',
+                  )}
                 >
                   <ChatItemView
                     item={item}
-                    isLast={index === allItems.length - 1}
-                    working={working}
+                    // Só o último item depende de "trabalhando"; os outros não re-renderizam.
+                    active={working && index === allItems.length - 1}
                     cwd={info.cwd}
                     onRespond={respond}
                   />
@@ -285,16 +310,16 @@ export function ChatPanel({
   )
 }
 
-function ChatItemView({
+/** Memoizado: durante o streaming só a mensagem que está mudando re-renderiza. */
+const ChatItemView = memo(function ChatItemView({
   item,
-  isLast,
-  working,
+  active,
   cwd,
   onRespond,
 }: {
   item: ChatItem
-  isLast: boolean
-  working: boolean
+  /** Último item enquanto o agente trabalha. */
+  active: boolean
   cwd: string
   onRespond: (requestId: string, optionId: string | null) => void
 }) {
@@ -326,7 +351,7 @@ function ChatItemView({
         </div>
       )
     case 'thought':
-      return <ThoughtBlock text={item.text} active={isLast && working} />
+      return <ThoughtBlock text={item.text} active={active} />
     case 'tool':
       return <ToolCallCard toolCall={item.toolCall} cwd={cwd} />
     case 'permission':
@@ -347,4 +372,4 @@ function ChatItemView({
         </div>
       )
   }
-}
+})

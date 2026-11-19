@@ -19,16 +19,20 @@ import { FilePanel } from '@/components/files/FilePanel'
 import { Button } from '@/components/ui/button'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import {
+  autoPruneEmptyGroups,
   closeSessionPanel,
   newSessionInDock,
+  pruneEmptyGroups,
   registerDock,
   sessionTitle,
   unregisterDock,
 } from '@/lib/dock'
 import { fileName, isFilePanel } from '@/lib/filePanels'
 import { sanitizeLayout } from '@/lib/layout'
+import { usePanelVisible } from '@/lib/usePanelVisible'
 import { cn } from '@/lib/utils'
 import { useDirtyFiles } from '@/stores/dirtyFiles'
+import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useTasksStore } from '@/stores/tasks'
 import { useThemeStore } from '@/stores/theme'
@@ -38,12 +42,22 @@ interface ChatParams {
   sessionId: string
 }
 
-function ChatDockPanel({ params }: IDockviewPanelProps<ChatParams>) {
-  return (
-    <ErrorBoundary label="Este painel encontrou um erro.">
-      <ChatPanel sessionId={params.sessionId} />
-    </ErrorBoundary>
-  )
+function makeChatDockPanel(projectId: string) {
+  return function ChatDockPanel({ api, params }: IDockviewPanelProps<ChatParams>) {
+    // Só a aba à vista do projeto aberto acompanha o agente em tempo real; as outras
+    // ficam congeladas (montadas, com scroll e rascunho) e atualizam ao reaparecer.
+    const tabVisible = usePanelVisible(api)
+    const dockVisible = useUiStore((s) => s.view.kind === 'chat')
+    const projectActive = useProjectsStore((s) => s.activeId === projectId)
+    return (
+      <ErrorBoundary label="Este painel encontrou um erro.">
+        <ChatPanel
+          sessionId={params.sessionId}
+          visible={tabVisible && dockVisible && projectActive}
+        />
+      </ErrorBoundary>
+    )
+  }
 }
 
 interface FileParams {
@@ -111,21 +125,22 @@ export const STATUS_DOT: Record<string, string> = {
 }
 
 function ChatTab({ api, params }: IDockviewPanelHeaderProps<ChatParams>) {
-  const chat = useSessionsStore((s) => s.chats[params.sessionId])
-  const projectId = chat?.info.projectId
+  // Seletores de valores simples: a aba não re-renderiza a cada pedaço de texto do agente.
+  const status = useSessionsStore((s) => s.chats[params.sessionId]?.status)
+  const agentId = useSessionsStore((s) => s.chats[params.sessionId]?.info.agentId)
+  const title = useSessionsStore((s) => s.chats[params.sessionId]?.info.title)
+  const projectId = useSessionsStore((s) => s.chats[params.sessionId]?.info.projectId)
   return (
     <div className="group flex h-full max-w-56 items-center gap-1.5 px-2.5 text-xs">
-      <span
-        className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT[chat?.status ?? 'starting'])}
-      />
-      {chat && (
+      <span className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT[status ?? 'starting'])} />
+      {agentId && (
         <AgentLogo
-          agentId={chat.info.agentId}
+          agentId={agentId}
           className="size-3 shrink-0 text-foreground/80"
-          aria-label={AGENT_META[chat.info.agentId].name}
+          aria-label={AGENT_META[agentId].name}
         />
       )}
-      <span className="truncate">{chat?.info.title ?? api.title}</span>
+      <span className="truncate">{title ?? api.title}</span>
       <button
         type="button"
         className="ml-1 rounded p-0.5 opacity-0 group-hover:opacity-70 hover:bg-accent hover:opacity-100"
@@ -246,7 +261,7 @@ export function DockWorkspace({ projectId, visible }: { projectId: string; visib
   const watermark = useMemo(() => makeWatermark(projectId), [projectId])
   const groupActions = useMemo(() => makeGroupActions(projectId), [projectId])
   const components = useMemo(
-    () => ({ chat: ChatDockPanel, file: makeFileDockPanel(projectId) }),
+    () => ({ chat: makeChatDockPanel(projectId), file: makeFileDockPanel(projectId) }),
     [projectId],
   )
 
@@ -259,6 +274,8 @@ export function DockWorkspace({ projectId, visible }: { projectId: string; visib
         const known = new Set((sessions.summaries[projectId] ?? []).map((s) => s.id))
         const layout = sanitizeLayout(JSON.parse(json), (id) => known.has(id), sessionTitle)
         api.fromJSON(layout)
+        // Conversas apagadas deixam grupos vazios no layout salvo.
+        pruneEmptyGroups(api)
         for (const panel of api.panels) if (!isFilePanel(panel.id)) void sessions.load(panel.id)
       } catch {
         api.clear()
@@ -277,6 +294,7 @@ export function DockWorkspace({ projectId, visible }: { projectId: string; visib
       if (panel && isFilePanel(panel.id)) return
       useSessionsStore.getState().setActive(projectId, panel?.id ?? null)
     })
+    autoPruneEmptyGroups(api)
     registerDock(projectId, api)
   }
 

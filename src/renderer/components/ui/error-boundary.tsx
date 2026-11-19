@@ -12,6 +12,11 @@ export class ErrorBoundary extends Component<
     return { error }
   }
 
+  componentDidCatch(error: Error, info: { componentStack?: string | null }) {
+    // Fica no console (Ver → Ferramentas de desenvolvedor) para dar para investigar.
+    console.error('[Clawos] erro de renderização:', error, info.componentStack)
+  }
+
   render() {
     if (!this.state.error) return this.props.children
     return (

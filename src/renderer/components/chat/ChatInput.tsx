@@ -266,6 +266,8 @@ export function ChatInput({
   }
 
   const onDrop = (e: DragEvent) => {
+    // Abas e conversas arrastadas passam direto para o dock.
+    if (!e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     setDragging(false)
     const files = [...e.dataTransfer.files]
@@ -277,8 +279,9 @@ export function ChatInput({
     <div
       className="@container relative border-t p-3"
       onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
-        setDragging(true)
+        if (!dragging) setDragging(true)
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}

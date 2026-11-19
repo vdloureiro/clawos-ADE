@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+- **Desempenho com muitos agentes e painéis**: o histórico em andamento era regravado inteiro no banco a cada segundo, por agente; agora só o que mudou é gravado. Os eventos de streaming são aplicados em lotes (a tela atualiza no máximo ~25×/s, não a cada pedaço de texto), painéis escondidos (abas inativas, outros projetos, Mesa fechada) ficam congelados e atualizam ao reaparecer, só a mensagem que está mudando é redesenhada, e mensagens fora da tela não entram no layout — o que alivia também redimensionar e arrastar painéis com conversas longas.
+- **Divisão vazia depois de fechar um painel**: ao fechar uma conversa, vagas vazias (de presets como a Grade 2×2 ou de conversas apagadas num layout salvo) somem junto, em vez de deixar a linha de divisão com "Nenhum agente neste painel".
+- **Arrastar abas e conversas**: o campo de mensagem reagia a qualquer arraste como se fosse um arquivo (piscando e atrapalhando soltar a aba ali); agora só arquivos ativam a área de anexo.
+
 ## 0.9.0
 
 - **Tarefas ao lado das conversas**: novo botão ao lado de "Maximizar" (e "Tarefas" na barra do projeto, ou ⌘⇧T) abre um painel à direita com as tarefas do projeto. Dá para adicionar (data e prioridade aparecem ao digitar), filtrar (Abertas, Hoje, Atrasadas, Delegadas), concluir, reordenar arrastando, delegar a um agente e editar, sem sair do chat. Recolhe pelo mesmo botão; a largura é ajustável arrastando a borda e fica lembrada.

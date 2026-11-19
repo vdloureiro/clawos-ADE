@@ -159,22 +159,48 @@ export class SessionRepo {
   }
 
   delete(id: string): void {
+    this.saved.delete(id)
     this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
   }
 
+  /**
+   * O que já está gravado de cada sessão, posição a posição. Os itens do chat são
+   * imutáveis (cada mudança cria um objeto novo), então comparar por referência diz
+   * exatamente quais posições mudaram desde a última gravação.
+   */
+  private readonly saved = new Map<string, ChatItem[]>()
+
+  /**
+   * Grava os itens da conversa. Durante o streaming isto roda a cada segundo, por
+   * sessão: em vez de apagar e regravar a conversa inteira, grava só as posições que
+   * mudaram (normalmente a última mensagem). A primeira gravação de uma sessão nesta
+   * execução regrava tudo, para partir de um estado conhecido.
+   */
   saveItems(sessionId: string, items: ChatItem[]): void {
-    const insert = this.db.prepare(
-      `INSERT INTO messages (id, session_id, seq, role, kind, payload, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
+    const previous = this.saved.get(sessionId)
+    if (previous === items) return
     const now = Date.now()
+    const upsert = this.db.prepare(
+      `INSERT INTO messages (id, session_id, seq, role, kind, payload, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (session_id, seq) DO UPDATE SET
+         id = excluded.id, role = excluded.role, kind = excluded.kind, payload = excluded.payload`,
+    )
     this.db.transaction(() => {
-      this.db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId)
+      if (!previous) {
+        this.db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId)
+      } else if (items.length < previous.length) {
+        this.db
+          .prepare('DELETE FROM messages WHERE session_id = ? AND seq >= ?')
+          .run(sessionId, items.length)
+      }
       items.forEach((item, seq) => {
+        if (previous && previous[seq] === item) return
         const { role, kind } = messageColumns(item)
-        insert.run(item.id, sessionId, seq, role, kind, JSON.stringify(item), now)
+        upsert.run(item.id, sessionId, seq, role, kind, JSON.stringify(item), now)
       })
     })()
+    this.saved.set(sessionId, items)
   }
 
   loadItems(sessionId: string): ChatItem[] {

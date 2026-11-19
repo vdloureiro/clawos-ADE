@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useDeferredValue } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { FileLink, InlineCode } from '@/components/files/FileLinks'
@@ -39,6 +39,12 @@ const components: Components = {
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  // Com vários agentes escrevendo ao mesmo tempo, o React pode pular versões
+  // intermediárias do texto em vez de re-interpretar o Markdown a cada pedaço.
+  return <MarkdownBody text={useDeferredValue(text)} />
+})
+
+const MarkdownBody = memo(function MarkdownBody({ text }: { text: string }) {
   return (
     <div className="markdown text-sm leading-relaxed">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
