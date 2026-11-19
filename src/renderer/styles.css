@@ -226,3 +226,23 @@
 .clawos-flash {
   animation: clawos-flash 1.6s ease-out;
 }
+
+/* Painel de tarefas entrando pela direita. */
+@keyframes clawos-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.clawos-slide-in {
+  animation: clawos-slide-in 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .clawos-slide-in {
+    animation: none;
+  }
+}

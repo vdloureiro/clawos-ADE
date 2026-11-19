@@ -8,6 +8,8 @@ import {
   Pencil,
   Plus,
   GitBranch,
+  GripVertical,
+  LayoutDashboard,
   ListTodo,
   MessageSquarePlus,
   MoreHorizontal,
@@ -27,7 +29,15 @@ import { useProjectsStore } from '@/stores/projects'
 import { projectActivity, useSessionsStore, type ProjectActivity } from '@/stores/sessions'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
-import { newSessionInDock, openInDock, removeSessionPanel } from '@/lib/dock'
+import {
+  addToMesa,
+  newSessionInDock,
+  openInDock,
+  removeSessionPanel,
+  SESSION_DRAG_MIME,
+  type SessionDragData,
+} from '@/lib/dock'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { buildTree, moveInTree, type DragSource, type DropTarget } from '@/lib/sidebarTree'
 
 function ActivityIndicator({ activity }: { activity: ProjectActivity }) {
@@ -66,6 +76,9 @@ export function ProjectSidebar() {
   const setView = useUiStore((s) => s.setView)
   const counts = useTasksStore((s) => s.counts)
   const totalOpen = Object.values(counts).reduce((a, b) => a + b, 0)
+  const mesaCount = useUiStore((s) => s.mesaSessions.length)
+  const mobile = useIsMobile()
+  const onMesa = view.kind === 'mesa'
   const tree = useMemo(() => buildTree(projects, folders), [projects, folders])
   const [drag, setDragState] = useState<DragState | null>(null)
   // O ref é lido nos eventos de arrastar (que chegam antes de o React re-renderizar).
@@ -124,7 +137,8 @@ export function ProjectSidebar() {
         activity={projectActivity(summaries[project.id])}
         onSelect={() => {
           select(project.id)
-          setView({ kind: 'chat' })
+          // Na Mesa, escolher um projeto só mostra as conversas dele para arrastar.
+          if (!onMesa) setView({ kind: 'chat' })
         }}
       />
       {project.id === activeId && (
@@ -164,6 +178,26 @@ export function ProjectSidebar() {
           <span className="flex-1 text-left">Todas as tarefas</span>
           {totalOpen > 0 && <span className="text-xs text-muted-foreground">{totalOpen}</span>}
         </button>
+        {!mobile && (
+          <button
+            type="button"
+            onClick={() => setView({ kind: 'mesa' })}
+            title="Conversas de vários projetos lado a lado — arraste conversas para a Mesa"
+            className={cn(
+              'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm',
+              onMesa ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
+            )}
+          >
+            <LayoutDashboard className="size-4 text-muted-foreground" />
+            <span className="flex-1 text-left">Mesa</span>
+            {mesaCount > 0 && <span className="text-xs text-muted-foreground">{mesaCount}</span>}
+          </button>
+        )}
+        {onMesa && (
+          <p className="mx-2 mt-2 rounded-md border border-dashed border-primary/40 bg-primary/5 px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">
+            Arraste conversas para a Mesa — ou clique nelas para adicionar.
+          </p>
+        )}
       </div>
 
       <div className="flex items-center justify-between px-3 pb-1">
@@ -643,7 +677,10 @@ function SessionList({ project, sessions }: { project: Project; sessions: Sessio
   const setView = useUiStore((s) => s.setView)
   const openTasks = useTasksStore((s) => s.counts[project.id] ?? 0)
   const onTasks = view.kind === 'tasks' && view.projectId === project.id
+  const onMesa = view.kind === 'mesa'
   const active = view.kind === 'chat' ? activeByProject[project.id] : null
+  const [dragging, setDragging] = useState<string | null>(null)
+  const mesaSessions = useUiStore((s) => s.mesaSessions)
 
   return (
     <div className="mt-0.5 mb-1 ml-3 border-l pl-2">
@@ -663,7 +700,16 @@ function SessionList({ project, sessions }: { project: Project; sessions: Sessio
       </button>
       <button
         type="button"
-        onClick={() => void newSessionInDock(project.id)}
+        onClick={async () => {
+          if (!onMesa) return void newSessionInDock(project.id)
+          // Na Mesa, a conversa nova abre direto nela.
+          try {
+            const summary = await useSessionsStore.getState().create(project.id)
+            await addToMesa(summary.id)
+          } catch (error) {
+            alert(String((error as Error)?.message ?? error))
+          }
+        }}
         className="flex w-full items-center gap-2 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground"
       >
         <MessageSquarePlus className="size-3" /> Nova conversa
@@ -671,15 +717,32 @@ function SessionList({ project, sessions }: { project: Project; sessions: Sessio
       {sessions.slice(0, 30).map((session) => (
         <div
           key={session.id}
-          onClick={() => void openInDock(project.id, session.id)}
+          draggable
+          onDragStart={(e) => {
+            // Não deixa o arraste "subir" para o do projeto (que reordena a lista).
+            e.stopPropagation()
+            const data: SessionDragData = { projectId: project.id, sessionId: session.id }
+            e.dataTransfer.effectAllowed = 'copy'
+            e.dataTransfer.setData(SESSION_DRAG_MIME, JSON.stringify(data))
+            e.dataTransfer.setData('text/plain', session.title)
+            setDragging(session.id)
+          }}
+          onDragEnd={() => setDragging(null)}
+          onClick={() => void (onMesa ? addToMesa(session.id) : openInDock(project.id, session.id))}
           className={cn(
-            'group flex cursor-default items-center gap-2 rounded px-2 py-1 text-xs',
+            'group relative flex cursor-default items-center gap-2 rounded px-2 py-1 text-xs',
             session.id === active
               ? 'bg-accent/70 text-foreground'
               : 'text-muted-foreground hover:bg-accent/40',
+            onMesa && 'cursor-grab hover:text-foreground active:cursor-grabbing',
+            onMesa && mesaSessions.includes(session.id) && 'bg-primary/10 text-foreground',
+            dragging === session.id && 'opacity-50',
           )}
-          title={session.title}
+          title={onMesa ? `${session.title} — arraste ou clique para pôr na Mesa` : session.title}
         >
+          {onMesa && (
+            <GripVertical className="absolute -left-2 size-3 opacity-0 group-hover:opacity-50" />
+          )}
           <span
             className={cn(
               'size-1.5 shrink-0 rounded-full',
@@ -690,6 +753,12 @@ function SessionList({ project, sessions }: { project: Project; sessions: Sessio
             <GitBranch className="size-3 shrink-0 opacity-60" aria-label="Worktree isolada" />
           )}
           <span className="min-w-0 flex-1 truncate">{session.title}</span>
+          {onMesa && mesaSessions.includes(session.id) && (
+            <LayoutDashboard
+              className="size-3 shrink-0 text-primary/80 group-hover:hidden"
+              aria-label="Na Mesa"
+            />
+          )}
           <button
             type="button"
             className="opacity-0 group-hover:opacity-60 hover:opacity-100"

@@ -11,7 +11,7 @@ import {
   type IWatermarkPanelProps,
 } from 'dockview-react'
 import 'dockview-react/dist/styles/dockview.css'
-import { FileText, Maximize2, Minimize2, Plus, X } from 'lucide-react'
+import { FileText, ListTodo, Maximize2, Minimize2, Plus, X } from 'lucide-react'
 import { AGENT_META } from '@shared/agents'
 import { AgentLogo } from '@/components/agents/AgentLogo'
 import { ChatPanel } from '@/components/chat/ChatPanel'
@@ -30,7 +30,9 @@ import { sanitizeLayout } from '@/lib/layout'
 import { cn } from '@/lib/utils'
 import { useDirtyFiles } from '@/stores/dirtyFiles'
 import { useSessionsStore } from '@/stores/sessions'
+import { useTasksStore } from '@/stores/tasks'
 import { useThemeStore } from '@/stores/theme'
+import { useUiStore } from '@/stores/ui'
 
 interface ChatParams {
   sessionId: string
@@ -66,7 +68,7 @@ function makeFileDockPanel(projectId: string) {
   }
 }
 
-function FileTab({ api, params }: IDockviewPanelHeaderProps<FileParams>) {
+export function FileTab({ api, params }: IDockviewPanelHeaderProps<FileParams>) {
   const dirty = useDirtyFiles((s) => Boolean(s.dirty[params.path]))
   return (
     <div
@@ -99,7 +101,7 @@ function FileTab({ api, params }: IDockviewPanelHeaderProps<FileParams>) {
   )
 }
 
-const STATUS_DOT: Record<string, string> = {
+export const STATUS_DOT: Record<string, string> = {
   starting: 'bg-muted-foreground animate-pulse',
   ready: 'bg-emerald-500',
   working: 'bg-blue-500 animate-pulse',
@@ -192,6 +194,7 @@ function makeGroupActions(projectId: string) {
         >
           <Plus className="size-3.5" />
         </button>
+        <TasksPanelToggle projectId={projectId} />
         <button
           type="button"
           className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -203,6 +206,32 @@ function makeGroupActions(projectId: string) {
       </div>
     )
   }
+}
+
+/** Abre/recolhe o painel de tarefas do projeto à direita (fica ao lado de "Maximizar"). */
+function TasksPanelToggle({ projectId }: { projectId: string }) {
+  const open = useUiStore((s) => s.tasksPanelOpen)
+  const toggle = useUiStore((s) => s.toggleTasksPanel)
+  const count = useTasksStore((s) => s.counts[projectId] ?? 0)
+  return (
+    <button
+      type="button"
+      className={cn(
+        'relative rounded p-1 hover:bg-accent hover:text-foreground',
+        open ? 'bg-accent text-foreground' : 'text-muted-foreground',
+      )}
+      title={open ? 'Recolher tarefas (⌘⇧T)' : 'Tarefas do projeto (⌘⇧T)'}
+      aria-pressed={open}
+      onClick={() => toggle()}
+    >
+      <ListTodo className="size-3.5" />
+      {count > 0 && !open && (
+        <span className="absolute -top-0.5 -right-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-primary px-0.5 text-[8px] leading-none font-semibold text-primary-foreground tabular-nums">
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </button>
+  )
 }
 
 const tabComponents = { chat: ChatTab, file: FileTab }

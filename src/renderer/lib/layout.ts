@@ -59,7 +59,10 @@ export function sanitizeLayout(
   for (const [id, panel] of Object.entries(copy.panels)) {
     // Abas de arquivo ficam (o painel mostra "arquivo não encontrado" se ele sumir).
     if (isFilePanel(id)) {
-      panels[id] = filePanelState(id)
+      const state = filePanelState(id)
+      // Na Mesa, a aba guarda de qual projeto é o arquivo.
+      const projectId = panel.params?.['projectId']
+      panels[id] = projectId ? { ...state, params: { ...state.params, projectId } } : state
       continue
     }
     const sessionId = (panel.params?.['sessionId'] as string | undefined) ?? id

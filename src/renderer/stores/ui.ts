@@ -1,7 +1,36 @@
 import { create } from 'zustand'
 
-/** O que a área principal mostra: os painéis de chat do projeto ou uma lista de tarefas. */
-export type MainView = { kind: 'chat' } | { kind: 'tasks'; projectId: string | null }
+/**
+ * O que a área principal mostra: os painéis de chat do projeto, uma lista de tarefas ou
+ * a Mesa (conversas de vários projetos lado a lado).
+ */
+export type MainView =
+  { kind: 'chat' } | { kind: 'tasks'; projectId: string | null } | { kind: 'mesa' }
+
+const TASKS_PANEL_KEY = 'clawos.tasksPanelOpen'
+
+/** Layout salvo da Mesa (dockview serializado). */
+export const MESA_LAYOUT_KEY = 'clawos.mesa.layout'
+
+/** Conversas na Mesa salva, para o contador aparecer antes de ela ser aberta. */
+function savedMesaSessions(): string[] {
+  try {
+    const layout = JSON.parse(localStorage.getItem(MESA_LAYOUT_KEY) ?? 'null') as {
+      panels?: Record<string, unknown>
+    } | null
+    return Object.keys(layout?.panels ?? {}).filter((id) => !id.startsWith('file:'))
+  } catch {
+    return []
+  }
+}
+
+function savedTasksPanel(): boolean {
+  try {
+    return localStorage.getItem(TASKS_PANEL_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 /** Estado de navegação/overlays da interface. */
 interface UiState {
@@ -29,6 +58,12 @@ interface UiState {
   /** Terminal integrado aberto, por projeto (como o painel de terminal do VS Code). */
   terminalOpen: Record<string, boolean>
   toggleTerminal: (projectId: string, open?: boolean) => void
+  /** Painel lateral direito com as tarefas do projeto, ao lado das conversas. */
+  tasksPanelOpen: boolean
+  toggleTasksPanel: (open?: boolean) => void
+  /** Conversas abertas na Mesa (contador da barra lateral e barra da Mesa). */
+  mesaSessions: string[]
+  setMesaSessions: (ids: string[]) => void
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -53,4 +88,22 @@ export const useUiStore = create<UiState>((set) => ({
     set((s) => ({
       terminalOpen: { ...s.terminalOpen, [projectId]: open ?? !s.terminalOpen[projectId] },
     })),
+  tasksPanelOpen: savedTasksPanel(),
+  toggleTasksPanel: (open) =>
+    set((s) => {
+      const next = open ?? !s.tasksPanelOpen
+      try {
+        localStorage.setItem(TASKS_PANEL_KEY, next ? '1' : '0')
+      } catch {
+        // Sem armazenamento: vale só nesta execução.
+      }
+      return { tasksPanelOpen: next }
+    }),
+  mesaSessions: savedMesaSessions(),
+  setMesaSessions: (ids) =>
+    set((s) =>
+      s.mesaSessions.length === ids.length && s.mesaSessions.every((id, i) => id === ids[i])
+        ? s
+        : { mesaSessions: ids },
+    ),
 }))

@@ -78,6 +78,8 @@ export function buildMenu(): void {
         item('Parar agente do painel ativo', 'CmdOrCtrl+.', 'stop-agent'),
         item('Alternar tema claro/escuro', 'CmdOrCtrl+Shift+L', 'toggle-theme'),
         item('Terminal', 'Ctrl+`', 'toggle-terminal'),
+        item('Painel de tarefas', 'CmdOrCtrl+Shift+T', 'toggle-tasks-panel'),
+        item('Mesa', 'CmdOrCtrl+Shift+M', 'open-mesa'),
         { type: 'separator' },
         ...Array.from({ length: 9 }, (_, i) =>
           item(`Projeto ${i + 1}`, `CmdOrCtrl+${i + 1}`, `project-${i + 1}`),

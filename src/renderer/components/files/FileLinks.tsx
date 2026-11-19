@@ -12,6 +12,8 @@ interface FileLinkContextValue {
   cwd: string
   /** Painel de onde veio o clique (a aba abre ao lado dele). */
   panelId?: string
+  /** Dock onde a conversa está (a Mesa); padrão: o dock do projeto. */
+  dockId?: string
 }
 
 const FileLinkContext = createContext<FileLinkContextValue | null>(null)
@@ -56,7 +58,7 @@ export function useOpenFile(): ((ref: string) => Promise<boolean>) | null {
     const { path, line } = splitLine(ref)
     const absolute = await resolveFile(path, ctx.cwd)
     if (!absolute) return false
-    openFileInDock(ctx.projectId, absolute, ctx.panelId, line)
+    openFileInDock(ctx.projectId, absolute, ctx.panelId, line, ctx.dockId)
     return true
   }
 }

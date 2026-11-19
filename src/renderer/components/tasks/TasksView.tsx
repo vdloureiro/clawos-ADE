@@ -48,9 +48,20 @@ const TONE_CLASS: Record<DueTone, string> = {
   later: 'text-muted-foreground',
 }
 
-type Filter = 'todas' | 'hoje' | 'atrasadas' | 'delegadas'
+export type TaskFilter = 'todas' | 'hoje' | 'atrasadas' | 'delegadas'
+type Filter = TaskFilter
+
+export const TASK_FILTERS: TaskFilter[] = ['todas', 'hoje', 'atrasadas', 'delegadas']
 
 const today = () => isoDate(new Date())
+
+/** A tarefa entra no filtro? (`now` = data de hoje em ISO). */
+export function matchesFilter(task: Task, filter: TaskFilter, now = today()): boolean {
+  if (filter === 'hoje') return task.dueDate !== null && task.dueDate <= now
+  if (filter === 'atrasadas') return task.dueDate !== null && task.dueDate < now
+  if (filter === 'delegadas') return task.sessionId !== null
+  return true
+}
 
 /** Lista de tarefas de um projeto (`projectId`) ou de todos (`null`). */
 export function TasksView({ projectId }: { projectId: string | null }) {
@@ -68,12 +79,7 @@ export function TasksView({ projectId }: { projectId: string | null }) {
   const visibleProjects = project ? [project] : projects
   const now = today()
 
-  const matches = (t: Task) => {
-    if (filter === 'hoje') return t.dueDate !== null && t.dueDate <= now
-    if (filter === 'atrasadas') return t.dueDate !== null && t.dueDate < now
-    if (filter === 'delegadas') return t.sessionId !== null
-    return true
-  }
+  const matches = (t: Task) => matchesFilter(t, filter, now)
 
   const totalOpen = visibleProjects.reduce(
     (n, p) => n + (byProject[p.id] ?? []).filter((t) => t.status !== 'done').length,
@@ -101,7 +107,7 @@ export function TasksView({ projectId }: { projectId: string | null }) {
           </div>
           {!project && (
             <div className="flex gap-1">
-              {(['todas', 'hoje', 'atrasadas', 'delegadas'] as Filter[]).map((f) => (
+              {TASK_FILTERS.map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -163,7 +169,16 @@ export function TasksView({ projectId }: { projectId: string | null }) {
 
 // ---------------------------------------------------------------------------
 
-function QuickAdd({ projectId, projects }: { projectId: string | null; projects: Project[] }) {
+export function QuickAdd({
+  projectId,
+  projects,
+  compact = false,
+}: {
+  projectId: string | null
+  projects: Project[]
+  /** Painel lateral: as opções (data, prioridade) só aparecem ao digitar. */
+  compact?: boolean
+}) {
   const create = useTasksStore((s) => s.create)
   const [title, setTitle] = useState('')
   const [priority, setPriority] = useState<TaskPriority>(4)
@@ -171,6 +186,7 @@ function QuickAdd({ projectId, projects }: { projectId: string | null; projects:
   const [target, setTarget] = useState(projectId ?? '')
   const [error, setError] = useState<string | null>(null)
   const destination = projectId ?? target ?? projects[0]?.id ?? ''
+  const showOptions = !compact || title.trim().length > 0
 
   const submit = async () => {
     if (!title.trim() || !destination) return
@@ -194,39 +210,43 @@ function QuickAdd({ projectId, projects }: { projectId: string | null; projects:
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit()
+            if (e.key === 'Escape' && compact) setTitle('')
           }}
           placeholder="Adicionar tarefa…"
           aria-label="Título da nova tarefa"
           className="min-w-0 flex-1 bg-transparent text-sm outline-none select-text placeholder:text-muted-foreground"
         />
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-xs">
-        <DuePicker value={due} onChange={setDue} />
-        <PriorityPicker value={priority} onChange={setPriority} />
-        {!projectId && (
-          <select
-            value={destination}
-            onChange={(e) => setTarget(e.target.value)}
-            className="h-7 rounded-md border bg-background px-2"
-            aria-label="Projeto"
+      {showOptions && (
+        <div className="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-xs">
+          <DuePicker value={due} onChange={setDue} />
+          <PriorityPicker value={priority} onChange={setPriority} />
+          {!projectId && (
+            <select
+              value={destination}
+              onChange={(e) => setTarget(e.target.value)}
+              className="h-7 rounded-md border bg-background px-2"
+              aria-label="Projeto"
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {error && <span className="text-red-600">{error}</span>}
+          <Button
+            size="sm"
+            className="ml-auto h-7"
+            disabled={!title.trim() || !destination}
+            onClick={() => void submit()}
           >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )}
-        {error && <span className="text-red-600">{error}</span>}
-        <Button
-          size="sm"
-          className="ml-auto h-7"
-          disabled={!title.trim() || !destination}
-          onClick={() => void submit()}
-        >
-          Adicionar
-        </Button>
-      </div>
+            Adicionar
+          </Button>
+        </div>
+      )}
+      {!showOptions && error && <p className="border-t px-3 py-2 text-xs text-red-600">{error}</p>}
     </div>
   )
 }
@@ -306,18 +326,21 @@ function PriorityPicker({
 
 // ---------------------------------------------------------------------------
 
-function ProjectTasks({
+export function ProjectTasks({
   project,
   tasks,
   showHeader,
   sortable,
   onEdit,
+  compact = false,
 }: {
   project: Project
   tasks: Task[]
   showHeader: boolean
   sortable: boolean
   onEdit: (task: Task) => void
+  /** Painel lateral: linhas mais enxutas, ações sobrepostas ao passar o mouse. */
+  compact?: boolean
 }) {
   const setView = useUiStore((s) => s.setView)
   const select = useProjectsStore((s) => s.select)
@@ -351,7 +374,7 @@ function ProjectTasks({
           <span className="font-normal text-muted-foreground">{open.length}</span>
         </button>
       )}
-      <ul className="divide-y rounded-lg border">
+      <ul className={cn('divide-y rounded-lg border', compact && 'bg-card')}>
         {open.length === 0 && (
           <li className="px-4 py-6 text-center text-sm text-muted-foreground">Tudo em dia ✓</li>
         )}
@@ -360,6 +383,7 @@ function ProjectTasks({
             key={task.id}
             draggable={sortable}
             onDragStart={() => setDragId(task.id)}
+            onDragEnd={() => setDragId(null)}
             onDragOver={(e: DragEvent) => sortable && e.preventDefault()}
             onDrop={() => onDrop(task.id)}
             className={cn(dragId === task.id && 'opacity-40')}
@@ -368,6 +392,7 @@ function ProjectTasks({
               task={task}
               project={project}
               sortable={sortable}
+              compact={compact}
               onEdit={() => onEdit(task)}
             />
           </li>
@@ -391,6 +416,7 @@ function ProjectTasks({
                     task={task}
                     project={project}
                     sortable={false}
+                    compact={compact}
                     onEdit={() => onEdit(task)}
                   />
                 </li>
@@ -416,11 +442,13 @@ function TaskRow({
   task,
   project,
   sortable,
+  compact,
   onEdit,
 }: {
   task: Task
   project: Project
   sortable: boolean
+  compact: boolean
   onEdit: () => void
 }) {
   const update = useTasksStore((s) => s.update)
@@ -434,8 +462,14 @@ function TaskRow({
   const status = session ? SESSION_STATUS[session.live ? session.status : 'closed'] : null
 
   return (
-    <div className="group relative flex items-start gap-3 px-3 py-2.5">
-      {sortable && (
+    <div
+      className={cn(
+        'group relative flex items-start gap-3 px-3 py-2.5',
+        compact && 'gap-2.5 py-2 hover:bg-accent/40',
+        compact && sortable && 'cursor-grab active:cursor-grabbing',
+      )}
+    >
+      {sortable && !compact && (
         <GripVertical className="absolute top-3 -left-5 size-4 cursor-grab text-muted-foreground opacity-0 group-hover:opacity-60" />
       )}
       <button
@@ -488,19 +522,26 @@ function TaskRow({
         <button
           type="button"
           onClick={() => void openInDock(project.id, session.id)}
-          className="flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
-          title="Abrir a conversa"
+          className={cn(
+            'flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground',
+            compact && 'px-1.5 py-0.5',
+          )}
+          title={`Abrir a conversa (${status.label})`}
         >
           <AgentIcon agentId={session.agentId} className="size-4 text-[9px]" />
           <span className={cn('size-1.5 rounded-full', status.dot)} />
-          {status.label}
+          {!compact && status.label}
         </button>
       )}
 
       <div
         className={cn(
           'flex shrink-0 items-center gap-0.5 transition-opacity group-hover:opacity-100 focus-within:opacity-100',
-          delegating ? 'opacity-100' : 'opacity-0',
+          delegating
+            ? 'opacity-100'
+            : 'pointer-events-none opacity-0 group-hover:pointer-events-auto focus-within:pointer-events-auto',
+          // No painel lateral as ações flutuam sobre a linha, sem roubar espaço do título.
+          compact && 'absolute top-1.5 right-1.5 rounded-md border bg-popover p-0.5 shadow-sm',
         )}
       >
         {!done && (
@@ -508,10 +549,11 @@ function TaskRow({
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 gap-1 px-2 text-xs"
+              className={cn('h-7 gap-1 px-2 text-xs', compact && 'w-7 px-0')}
+              title="Delegar para um agente"
               onClick={() => setDelegating(!delegating)}
             >
-              <Bot className="size-3.5" /> Delegar
+              <Bot className="size-3.5" /> {!compact && 'Delegar'}
             </Button>
             {delegating && (
               <DelegateMenu task={task} project={project} onClose={() => setDelegating(false)} />
@@ -643,7 +685,7 @@ function DelegateMenu({
 
 // ---------------------------------------------------------------------------
 
-function TaskEditor({
+export function TaskEditor({
   task,
   projects,
   onClose,

@@ -30,7 +30,14 @@ const STATUS: Record<SessionStatus, { label: string; className: string }> = {
   closed: { label: 'Encerrada', className: 'bg-muted-foreground' },
 }
 
-export function ChatPanel({ sessionId }: { sessionId: string }) {
+export function ChatPanel({
+  sessionId,
+  dockId,
+}: {
+  sessionId: string
+  /** Dock onde o painel está (a Mesa), para arquivos abrirem ao lado da conversa. */
+  dockId?: string
+}) {
   const chat = useSessionsStore((s) => s.chats[sessionId])
   const rename = useSessionsStore((s) => s.rename)
   const restart = useSessionsStore((s) => s.restart)
@@ -115,7 +122,9 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
     void window.clawos.invoke('session:permission', sessionId, requestId, optionId)
 
   return (
-    <FileLinkProvider value={{ projectId: info.projectId, cwd: info.cwd, panelId: sessionId }}>
+    <FileLinkProvider
+      value={{ projectId: info.projectId, cwd: info.cwd, panelId: sessionId, dockId }}
+    >
       <div className="flex h-full min-h-0 flex-col">
         <header className="flex items-center gap-3 border-b px-3 py-1.5">
           <AgentIcon agentId={info.agentId} />

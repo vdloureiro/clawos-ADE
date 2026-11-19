@@ -61,6 +61,8 @@ export type AppCommand =
   | 'project-settings'
   | 'toggle-theme'
   | 'toggle-terminal'
+  | 'toggle-tasks-panel'
+  | 'open-mesa'
   | `project-${number}`
 
 /** Canais request/response (renderer → main). */

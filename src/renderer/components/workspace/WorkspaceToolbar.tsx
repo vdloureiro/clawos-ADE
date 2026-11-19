@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LayoutGrid, Plus, Save, SquareTerminal, Trash2 } from 'lucide-react'
+import { LayoutGrid, ListTodo, Plus, Save, SquareTerminal, Trash2 } from 'lucide-react'
 import type { LayoutPreset, Project } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,6 +11,7 @@ import {
 } from '@/lib/dock'
 import { AgentIcon } from '@/components/agents/AgentIcon'
 import { useAgentsStore } from '@/stores/agents'
+import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
 
 /** Botão com menu suspenso que fecha ao clicar fora. */
@@ -49,6 +50,9 @@ export function WorkspaceToolbar({ project }: { project: Project }) {
   const agents = useAgentsStore((s) => s.statuses)
   const terminalOpen = useUiStore((s) => s.terminalOpen[project.id] ?? false)
   const toggleTerminal = useUiStore((s) => s.toggleTerminal)
+  const tasksPanelOpen = useUiStore((s) => s.tasksPanelOpen)
+  const toggleTasksPanel = useUiStore((s) => s.toggleTasksPanel)
+  const openTasks = useTasksStore((s) => s.counts[project.id] ?? 0)
   const [presets, setPresets] = useState<LayoutPreset[]>([])
   const [mode, setMode] = useState<'shared' | 'worktree'>('shared')
   const [disabled, setDisabled] = useState<string[]>([])
@@ -82,6 +86,20 @@ export function WorkspaceToolbar({ project }: { project: Project }) {
         onClick={() => toggleTerminal(project.id)}
       >
         <SquareTerminal /> Terminal
+      </Button>
+      <Button
+        variant={tasksPanelOpen ? 'secondary' : 'ghost'}
+        size="sm"
+        title={tasksPanelOpen ? 'Recolher tarefas (⌘⇧T)' : 'Tarefas do projeto ao lado (⌘⇧T)'}
+        aria-pressed={tasksPanelOpen}
+        onClick={() => toggleTasksPanel()}
+      >
+        <ListTodo /> Tarefas
+        {openTasks > 0 && (
+          <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground tabular-nums">
+            {openTasks}
+          </span>
+        )}
       </Button>
       <Popover
         trigger={(toggle) => (

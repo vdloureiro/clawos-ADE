@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { Command } from 'cmdk'
 import {
   FolderPlus,
+  LayoutDashboard,
   ListTodo,
+  PanelRight,
   MessageSquare,
   MessageSquarePlus,
   Settings,
@@ -72,6 +74,21 @@ export function CommandPalette() {
             >
               <ListTodo className="size-4" /> Todas as tarefas
             </Command.Item>
+            <Command.Item className={item} onSelect={run(() => setView({ kind: 'mesa' }))}>
+              <LayoutDashboard className="size-4" /> Abrir a Mesa (conversas de vários projetos)
+            </Command.Item>
+            {activeProject && (
+              <Command.Item
+                className={item}
+                onSelect={run(() => {
+                  const ui = useUiStore.getState()
+                  setView({ kind: 'chat' })
+                  ui.toggleTasksPanel(!(ui.view.kind === 'chat' && ui.tasksPanelOpen))
+                })}
+              >
+                <PanelRight className="size-4" /> Painel de tarefas ao lado das conversas
+              </Command.Item>
+            )}
             <Command.Item
               className={item}
               onSelect={run(() => useUiStore.getState().setOnboardingOpen(true))}

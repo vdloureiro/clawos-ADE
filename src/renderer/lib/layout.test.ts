@@ -35,6 +35,27 @@ const layout: SerializedDockview = {
 const title = (id: string) => id.toUpperCase() + '!'
 
 describe('sanitizeLayout', () => {
+  it('mantém o projeto das abas de arquivo da Mesa e descarta linha/nonce', () => {
+    const withFiles = structuredClone(layout)
+    withFiles.panels['file:/p/a.ts'] = {
+      id: 'file:/p/a.ts',
+      contentComponent: 'file',
+      tabComponent: 'file',
+      params: { path: '/p/a.ts', line: 3, nonce: 1, projectId: 'proj-1' },
+      title: 'a.ts',
+    }
+    withFiles.panels['file:/p/b.ts'] = {
+      id: 'file:/p/b.ts',
+      contentComponent: 'file',
+      tabComponent: 'file',
+      params: { path: '/p/b.ts', line: 9 },
+      title: 'b.ts',
+    }
+    const result = sanitizeLayout(withFiles, () => true, title)
+    expect(result.panels['file:/p/a.ts']!.params).toEqual({ path: '/p/a.ts', projectId: 'proj-1' })
+    expect(result.panels['file:/p/b.ts']!.params).toEqual({ path: '/p/b.ts' })
+  })
+
   it('remove painéis de sessões apagadas e corrige o ativo', () => {
     const result = sanitizeLayout(layout, (id) => id !== 'b' && id !== 'd', title)
     expect(Object.keys(result.panels)).toEqual(['a', 'c'])

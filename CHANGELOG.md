@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- **Tarefas ao lado das conversas**: novo botão ao lado de "Maximizar" (e "Tarefas" na barra do projeto, ou ⌘⇧T) abre um painel à direita com as tarefas do projeto. Dá para adicionar (data e prioridade aparecem ao digitar), filtrar (Abertas, Hoje, Atrasadas, Delegadas), concluir, reordenar arrastando, delegar a um agente e editar, sem sair do chat. Recolhe pelo mesmo botão; a largura é ajustável arrastando a borda e fica lembrada.
+- **Mesa: conversas de vários projetos lado a lado**: novo item "Mesa" abaixo de "Todas as tarefas" (ou ⌘⇧M). Arraste conversas da barra lateral para a Mesa — soltar na borda de um painel divide a tela — ou clique nelas com a Mesa aberta. Cada aba mostra a cor e o nome do projeto. A barra da Mesa tem busca em todas as conversas, presets de layout e "Limpar"; fechar uma aba só tira a conversa da Mesa (o agente continua no projeto). A Mesa é lembrada entre as sessões.
+
 ## 0.8.3
 
 - **/permissions no chat do Claude**: no terminal, o `/permissions` do Claude Code abre uma tela interativa que não existe dentro de uma conversa. Agora o Clawos atende o comando (digitado ou escolhido no menu do "/") com uma tela própria: abas **Permitir**, **Perguntar** e **Negar**, com as regras atuais, botão de remover e campo para adicionar (ex.: `Bash(npm run test:*)`, `Edit`, `Read(./.env)`, `mcp__github`). A regra é gravada onde você escolher: só neste computador (`.claude/settings.local.json`), compartilhada no git (`.claude/settings.json`) ou em todos os projetos (`~/.claude/settings.json`). O resto das configurações nesses arquivos é mantido.
