@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+- **Projeto novo a partir de uma frase**: diga ao maestro o que você quer ("o site da padaria, em HTML, precisa testar no navegador") e ele propõe o projeto inteiro de uma vez: nome, conexões, subdomínio e e-mail (com a hospedagem conectada) e o primeiro pedido para o gerente. Você aprova a proposta com um clique em Decisões; o Clawos cria a pasta, liga as conexões, cria o subdomínio e o e-mail e entrega o pedido ao gerente.
+
+## 0.18.0
+
+- **Revisor antes da entrega**: quando o gerente de um projeto diz que terminou, um agente Revisor confere a entrega contra a definição de pronto (vê o que mudou, roda o que for preciso) antes de ela chegar em você. Se faltar algo, devolve ao gerente com os pontos, até 2 vezes; depois disso a decisão é sua. A entrega aprovada aparece em Decisões com o parecer do Revisor. Ligado por padrão nos projetos autônomos; em Configurações do projeto → Autonomia dá para desligar ou escolher quem revisa. Respostas a perguntas, sem trabalho feito, não passam por revisão.
+
 ## 0.17.1
 
 - **Histórico mais leve**: quando um agente lia uma imagem (uma captura de tela, por exemplo), o conteúdo dela era gravado como texto na saída da ferramenta, e o banco de conversas crescia centenas de megabytes. Agora a imagem fica de fora do registro (o agente continua vendo normalmente) e saídas enormes são cortadas, com o aviso de quanto ficou de fora.

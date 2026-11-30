@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AGENT_IDS } from './agents'
 
 /**
  * Política de autonomia do projeto (`autonomy` no project.yaml).
@@ -17,12 +18,25 @@ export const autonomySchema = z.object({
   done: z.array(z.string()).optional(),
   /** Regras extras do usuário para "sempre pedir aprovação" (texto livre). */
   alwaysAsk: z.array(z.string()).optional(),
+  /**
+   * Revisão antes da entrega: um agente Revisor confere o que o gerente entregou contra a
+   * definição de pronto antes de chegar ao usuário. Padrão: ligada nos níveis autônomos.
+   */
+  review: z.boolean().optional(),
+  /** Qual agente faz a revisão (padrão: o mesmo do gerente, numa conversa nova). */
+  reviewer: z.enum(AGENT_IDS).optional(),
   /** Quantas vezes o Clawos manda o agente continuar sozinho (0 desliga). Padrão: 3. */
   maxContinuations: z.number().int().min(0).max(10).optional(),
 })
 export type AutonomyConfig = z.infer<typeof autonomySchema>
 
 export const DEFAULT_MAX_CONTINUATIONS = 3
+
+/** A entrega deste projeto passa pelo Revisor? */
+export function reviewEnabled(config: AutonomyConfig | undefined): boolean {
+  if (config?.review !== undefined) return config.review
+  return config?.level === 'limited' || config?.level === 'free'
+}
 
 /** Sugestões para a definição de pronto (a tela mostra como caixas de marcar). */
 export const DONE_PRESETS = [

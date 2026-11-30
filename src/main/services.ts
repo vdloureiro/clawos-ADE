@@ -7,7 +7,9 @@ import { globalMcps } from './agents/detect'
 import { ClawosMcpServer } from './clawos/ClawosMcpServer'
 import { CLAWOS_MCP_NAME, clawosTools, type SessionContextInfo } from './clawos/tools'
 import { CpanelClient, type CpanelCredentials } from './cpanel/CpanelClient'
-import { cpanelTools } from './cpanel/cpanelTools'
+import { cpanelTools, emailSecretName, generatePassword } from './cpanel/cpanelTools'
+import { buildCatalogEntry, catalogEntry, MCP_CATALOG } from '@shared/mcpCatalog'
+import { REVIEWER_NAME } from '@shared/org'
 import { OrgManager } from './org/OrgManager'
 import { cloneProject, createProjectFolder, ensureProjectsHome } from './projects/projectsHome'
 import { orgTools } from './org/orgTools'
@@ -38,6 +40,8 @@ export interface Services {
 
 /** Ferramentas gerais que o maestro também usa (ele não mexe em chaves nem em arquivos). */
 const MAESTRO_BASE = new Set(['ask_user', 'report_status'])
+/** Ferramentas gerais do Revisor (o parecer é a ferramenta própria dele). */
+const REVIEWER_BASE = new Set(['clawos_info'])
 
 /** Evento para todas as interfaces (janelas e aparelhos do acesso remoto). */
 export function sendToAll(channel: string, payload: unknown): void {
@@ -163,20 +167,88 @@ export function initServices(): Services {
       pause: (projectId, paused) => org.pause(projectId, paused),
       stop: (projectId) => org.stop(projectId),
       findProject: (ref) => org.findProject(ref),
-      createProject: (name, gitUrl) => org.createProject(name, gitUrl),
+      createProject: (name, gitUrl, servers) => org.createProject(name, gitUrl, servers),
+      reviewVerdict: (id, verdict, notes) => org.reviewVerdict(id, verdict, notes),
     },
     caller: (id) => {
       const { summary } = sessionRepo.get(id)
       return { role: summary.role, projectId: summary.projectId }
     },
     askUser: (id, question) => sessions.askUser(id, question),
+    setup: {
+      // Conexões do catálogo que não pedem nada digitado (login no navegador ou nenhuma chave).
+      connections: () => {
+        const global = new Set(Object.keys(sharedMcps.list()))
+        return MCP_CATALOG.flatMap((entry) => {
+          if (entry.auth === 'token') return []
+          try {
+            buildCatalogEntry(entry, {})
+          } catch {
+            return []
+          }
+          return [
+            {
+              id: entry.id,
+              name: entry.name,
+              description: entry.description,
+              global: global.has(entry.id),
+            },
+          ]
+        })
+      },
+      buildConnection: (id) => {
+        const entry = catalogEntry(id)
+        if (!entry || entry.auth === 'token') return null
+        const { name, server } = buildCatalogEntry(entry, {})
+        return { name, server }
+      },
+      hosting: async () => {
+        const credentials = cpanelCredentials(sharedMcps)
+        if (!credentials) return null
+        const info = await new CpanelClient(credentials).call<{
+          main_domain: string
+          addon_domains: string[]
+          parked_domains: string[]
+        }>('DomainInfo', 'list_domains')
+        return { domains: [info.main_domain, ...info.addon_domains, ...info.parked_domains] }
+      },
+      createSubdomain: async (label, domain) => {
+        const credentials = cpanelCredentials(sharedMcps)
+        if (!credentials) throw new Error('cPanel não conectado.')
+        const dir = `public_html/${label}`
+        await new CpanelClient(credentials).call('SubDomain', 'addsubdomain', {
+          domain: label,
+          rootdomain: domain,
+          dir,
+        })
+        return `Subdomínio ${label}.${domain} criado, servindo a pasta ${dir} da hospedagem.`
+      },
+      createEmail: async (projectId, email) => {
+        const credentials = cpanelCredentials(sharedMcps)
+        if (!credentials) throw new Error('cPanel não conectado.')
+        const [local, domain] = email.split('@') as [string, string]
+        const password = generatePassword()
+        await new CpanelClient(credentials).call('Email', 'add_pop', {
+          email: local,
+          domain,
+          password,
+          quota: 1024,
+        })
+        const secret = emailSecretName(email)
+        secrets.set(projectId, secret, password)
+        return `Caixa ${email} criada. A senha está no cofre do projeto como ${secret}.`
+      },
+    },
   })
   // A lista é montada para quem chama: o maestro só despacha (não recebe as ferramentas de
   // projeto), o gerente ganha as de distribuir, e o cPanel só aparece depois de conectado.
   const clawosMcp = new ClawosMcpServer((sessionId) => {
-    const { role } = sessionRepo.get(sessionId).summary
+    const { role, roleName } = sessionRepo.get(sessionId).summary
     if (role === 'maestro')
       return [...baseTools.filter((t) => MAESTRO_BASE.has(t.name)), ...roleTools.maestro]
+    // O Revisor só lê e dá o parecer: sem ferramentas de hospedagem nem de relato.
+    if (role === 'agent' && roleName === REVIEWER_NAME)
+      return [...baseTools.filter((t) => REVIEWER_BASE.has(t.name)), ...roleTools.reviewer]
     return [
       ...baseTools,
       ...(cpanelCredentials(sharedMcps) ? hostingTools : []),
@@ -189,7 +261,8 @@ export function initServices(): Services {
     secrets,
     repo: sessionRepo,
     clawosMcp,
-    onReport: (id, report) => org.report(id, report),
+    onReport: (id, report, worked) => org.report(id, report, worked),
+    onSessionError: (id) => org.sessionError(id),
     heldBack: (id) => org.held(id),
     onLimit: (id, until) => org.limitHit(id, until),
     roleInstructions: (summary) => org.brief(summary),

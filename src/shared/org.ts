@@ -4,6 +4,9 @@ import type { AgentId, SessionRole, SessionStatus } from './types'
 /** Id do projeto interno onde o maestro vive (fora da lista de projetos do usuário). */
 export const MAESTRO_PROJECT = 'maestro'
 export const MANAGER_NAME = 'Gerente'
+export const REVIEWER_NAME = 'Revisor'
+/** Quantas vezes a revisão pode devolver a entrega antes de escalar para o usuário. */
+export const MAX_REVIEW_ROUNDS = 2
 
 /** Um agente no organograma, como as telas o mostram. */
 export interface OrgAgent {
@@ -75,7 +78,7 @@ export function maestroBrief(): string {
     '2. Entregue ao Gerente do projeto com `delegate`, passando o pedido completo e claro, com tudo que o usuário disse. Pedido que envolve mais de um projeto: um `delegate` por projeto.',
     '3. Responda ao usuário em uma ou duas linhas dizendo para quem entregou. Não espere o trabalho terminar: você precisa ficar livre para o próximo pedido.',
     'Mensagens que começam com "Relato" vêm dos Gerentes, não do usuário. Ao receber uma, conte ao usuário em poucas linhas o que foi entregue ou o que travou. Se o relato pede uma decisão do usuário, repasse a pergunta.',
-    'Se o pedido não couber em nenhum projeto existente, ou o usuário pedir um projeto novo, use `create_project` (o Clawos pede a autorização dele) e depois entregue o pedido ao Gerente do projeto criado.',
+    'Projeto novo (o usuário pediu, ou o pedido não cabe em nenhum projeto existente): consulte `project_options` e proponha tudo de uma vez com `create_project` — nome, conexões que fazem sentido, subdomínio e e-mail quando o usuário mencionar site ou contato e a hospedagem estiver conectada, e o primeiro pedido para o Gerente, com a stack e os detalhes que o usuário deu. O usuário aprova a proposta inteira com um clique e o Clawos monta o projeto e entrega o pedido. Não pergunte item por item.',
     'Se o usuário pedir para parar ou pausar o trabalho de um projeto, use `stop_project` ou `pause_project`.',
     'Perguntas sobre andamento ("como está X?"): responda a partir do `org_overview`. Para cobrar ou complementar um pedido em andamento, use `message_agent`.',
   ].join('\n')
@@ -104,6 +107,32 @@ export function agentBrief(projectName: string, roleName: string): string {
   ].join('\n')
 }
 
+export function reviewerBrief(projectName: string): string {
+  return [
+    `Você é o Revisor do projeto "${projectName}" no Clawos. Antes de uma entrega chegar ao usuário, você confere se ela está realmente pronta. Você não vê a conversa de quem fez: julgue pelo que está no projeto.`,
+    'Como revisar:',
+    '- Leia o pedido, o resumo da entrega e a definição de pronto que vêm na mensagem.',
+    '- Veja o que mudou de verdade (`git status`, `git diff`, os arquivos citados) e confira item por item. Rode os testes, o build ou o que a definição de pronto pedir. Não aceite "está feito" sem ver.',
+    '- Procure o que costuma escapar: algo pedido que não foi feito, erro óbvio, teste quebrado, arquivo esquecido, chave exposta.',
+    '- Não corrija nada: você só revisa. Não edite arquivos do projeto.',
+    'Ao terminar, chame `review_verdict` (e só ele: não use `report_status`): `approved` se a entrega cumpre o pedido e a definição de pronto, com uma nota curta do que você conferiu; `changes` se falta algo, listando objetivamente cada ponto a corrigir. Seja exigente com o que importa e não devolva por gosto pessoal.',
+  ].join('\n')
+}
+
+/** Pedido de revisão que o Clawos manda ao Revisor quando o gerente diz que terminou. */
+export function reviewRequest(report: StatusReport, done: string[], round: number): string {
+  return [
+    round > 1
+      ? `Pedido de revisão (rodada ${round}): o Gerente diz que corrigiu os pontos da revisão anterior.`
+      : 'Pedido de revisão: o Gerente diz que esta entrega está pronta.',
+    `Resumo da entrega:\n${report.summary}`,
+    done.length > 0
+      ? `Definição de pronto do projeto:\n${done.map((d) => `- ${d}`).join('\n')}`
+      : 'O projeto não tem definição de pronto: confira se a entrega cumpre o que o resumo diz e se nada óbvio ficou quebrado.',
+    'Confira no projeto e responda com `review_verdict`.',
+  ].join('\n\n')
+}
+
 /** Texto da mensagem que sobe para quem está acima (gerente ou maestro). */
 export function reportMessage(from: string, report: StatusReport): string {
   const state =
@@ -116,6 +145,7 @@ export function reportMessage(from: string, report: StatusReport): string {
     `Relato de ${from}: ${state}.`,
     report.summary,
     report.question ? `Pergunta: ${report.question}` : '',
+    report.review ? `Revisão: ${report.review}` : '',
   ]
     .filter(Boolean)
     .join('\n')

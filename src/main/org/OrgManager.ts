@@ -1,17 +1,23 @@
 import { join } from 'node:path'
 import type { StatusReport } from '@shared/chat'
+import type { McpServerConfig } from '@shared/project'
 import {
   agentBrief,
   maestroBrief,
   MAESTRO_PROJECT,
   MANAGER_NAME,
   managerBrief,
+  MAX_REVIEW_ROUNDS,
   reportMessage,
+  REVIEWER_NAME,
+  reviewerBrief,
+  reviewRequest,
   type OrgAgent,
   type OrgOverview,
   type OrgState,
 } from '@shared/org'
-import { PROJECT_COLORS, type Project, type SessionSummary } from '@shared/types'
+import { reviewEnabled } from '@shared/autonomy'
+import { PROJECT_COLORS, type AgentId, type Project, type SessionSummary } from '@shared/types'
 import type { ProjectManager } from '../projects/ProjectManager'
 import type { SessionManager } from '../sessions/SessionManager'
 import type { SessionRepo } from '../sessions/SessionRepo'
@@ -32,6 +38,9 @@ export interface OrgDeps {
   now?: () => number
   schedule?: (fn: () => void, ms: number) => { cancel: () => void }
 }
+
+/** Tempo máximo esperando o parecer do Revisor antes de liberar a entrega sem ele. */
+const REVIEW_TIMEOUT_MS = 15 * 60_000
 
 const RESUME =
   'Mensagem automática do Clawos: o trabalho foi retomado. Continue de onde parou; se já tinha terminado, apenas confirme com report_status.'
@@ -136,6 +145,9 @@ export class OrgManager {
       this.interrupted.delete(session.id)
       if (live && status === 'working') void this.deps.sessions.cancel(session.id).catch(() => {})
     }
+    this.reviews.get(projectId)?.timer?.cancel()
+    this.reviews.delete(projectId)
+    this.touched.delete(projectId)
     this.pausedProjects.delete(projectId)
     this.approvedTeam.delete(projectId)
     this.unplanned.delete(projectId)
@@ -240,17 +252,154 @@ export class OrgManager {
   }
 
   /** O agente fixo de uma função no projeto (criado na primeira vez). */
-  async agent(projectId: string, roleName: string): Promise<SessionSummary> {
+  async agent(projectId: string, roleName: string, agentId?: AgentId): Promise<SessionSummary> {
     const name = roleName.trim().replace(/\s+/g, ' ').slice(0, 40)
     if (!name) throw new Error('Informe o nome da função do agente.')
     if (name.toLowerCase() === MANAGER_NAME.toLowerCase()) return this.manager(projectId)
     const existing = this.deps.repo.findByRole(projectId, 'agent', name)
     if (existing) return existing.summary
-    return this.deps.sessions.create(projectId, undefined, 'shared', {
+    return this.deps.sessions.create(projectId, agentId, 'shared', {
       title: name,
       role: 'agent',
       roleName: name,
     })
+  }
+
+  // -------------------------------------------------------------------------
+  // Revisão antes da entrega
+
+  /** Entregas retidas esperando o parecer do Revisor, por projeto. */
+  private readonly reviews = new Map<
+    string,
+    { managerId: string; report: StatusReport; round: number; timer: { cancel: () => void } | null }
+  >()
+  /** Projetos em que houve trabalho de verdade desde a última entrega (há o que revisar). */
+  private readonly touched = new Set<string>()
+
+  private autonomy(projectId: string) {
+    try {
+      return this.deps.projects.readConfig(this.deps.projects.get(projectId).path).config.autonomy
+    } catch {
+      return undefined
+    }
+  }
+
+  private scheduleTimer(fn: () => void, ms: number): { cancel: () => void } {
+    if (this.deps.schedule) return this.deps.schedule(fn, ms)
+    const timer = setTimeout(fn, ms)
+    return { cancel: () => clearTimeout(timer) }
+  }
+
+  /** Manda a entrega do gerente para o Revisor e a retém até o parecer. */
+  private async startReview(managerId: string, projectId: string, report: StatusReport) {
+    const previous = this.reviews.get(projectId)
+    previous?.timer?.cancel()
+    const round = (previous?.round ?? 0) + 1
+    const entry = { managerId, report, round, timer: null as { cancel: () => void } | null }
+    this.reviews.set(projectId, entry)
+    try {
+      const autonomy = this.autonomy(projectId)
+      const reviewer = await this.agent(projectId, REVIEWER_NAME, autonomy?.reviewer)
+      this.deps.sessions.enqueue(
+        reviewer.id,
+        reviewRequest(
+          report,
+          (autonomy?.done ?? []).filter((d) => d.trim()),
+          round,
+        ),
+      )
+      // Revisor que não responde (travou, sem login) não pode segurar a entrega para sempre.
+      entry.timer = this.scheduleTimer(
+        () => this.releaseUnreviewed(projectId, 'O Revisor não respondeu a tempo.'),
+        REVIEW_TIMEOUT_MS,
+      )
+    } catch (error) {
+      this.releaseUnreviewed(
+        projectId,
+        `Não foi possível chamar o Revisor: ${String((error as Error)?.message ?? error)}`,
+      )
+    }
+  }
+
+  /** Entrega final de um gerente: vai para o maestro e para a caixa de decisões do usuário. */
+  private deliver(managerId: string, projectId: string, report: StatusReport): void {
+    this.touched.delete(projectId)
+    if (report.status === 'done') {
+      this.approvedTeam.delete(projectId)
+      this.unplanned.delete(projectId)
+    }
+    this.deps.sessions.setReport(managerId, report)
+    const maestro = this.deps.repo.findByRole(MAESTRO_PROJECT, 'maestro')
+    if (maestro) {
+      const project = this.deps.projects.get(projectId)
+      this.deps.sessions.enqueue(
+        maestro.summary.id,
+        reportMessage(`Gerente do projeto "${project.name}"`, report),
+      )
+    }
+  }
+
+  /** Libera a entrega sem parecer (revisor indisponível), deixando isso claro para o usuário. */
+  private releaseUnreviewed(projectId: string, reason: string): void {
+    const review = this.reviews.get(projectId)
+    if (!review) return
+    review.timer?.cancel()
+    this.reviews.delete(projectId)
+    this.deliver(review.managerId, projectId, {
+      ...review.report,
+      review: `não revisada. ${reason}`,
+    })
+  }
+
+  /** Parecer do Revisor sobre a entrega retida do projeto dele. */
+  reviewVerdict(reviewerSessionId: string, verdict: 'approved' | 'changes', notes: string): string {
+    const { projectId } = this.deps.repo.get(reviewerSessionId).summary
+    const review = this.reviews.get(projectId)
+    if (!review) return 'Não há entrega esperando revisão neste projeto.'
+    review.timer?.cancel()
+    review.timer = null
+    const text = notes.trim()
+    if (verdict === 'approved') {
+      this.reviews.delete(projectId)
+      this.deliver(review.managerId, projectId, {
+        ...review.report,
+        review: `aprovada${review.round > 1 ? ` na rodada ${review.round}` : ''}. ${text}`.trim(),
+      })
+      return 'Parecer registrado: entrega aprovada e liberada para o usuário.'
+    }
+    if (review.round >= MAX_REVIEW_ROUNDS) {
+      // Já voltou o máximo de vezes: quem decide agora é o usuário.
+      this.reviews.delete(projectId)
+      this.deliver(review.managerId, projectId, {
+        status: 'need_user',
+        summary: review.report.summary,
+        question: `A revisão não aprovou a entrega depois de ${review.round} rodadas. Como seguir?`,
+        review: `pede ajustes. ${text}`,
+      })
+      return 'Parecer registrado. O limite de rodadas foi atingido e a decisão foi para o usuário.'
+    }
+    this.deps.sessions.enqueue(
+      review.managerId,
+      `Relato de Revisor: a entrega ainda não está pronta (rodada ${review.round} de ${MAX_REVIEW_ROUNDS}).\n${text}\nCorrija os pontos (você mesmo ou com os agentes) e chame report_status de novo quando terminar.`,
+    )
+    return 'Parecer registrado: os pontos foram enviados ao Gerente para correção.'
+  }
+
+  /** Uma sessão deu erro: se era o Revisor de uma entrega retida, libera sem parecer. */
+  sessionError(sessionId: string): void {
+    let summary: SessionSummary
+    try {
+      summary = this.deps.repo.get(sessionId).summary
+    } catch {
+      return
+    }
+    if (summary.role !== 'agent' || summary.roleName !== REVIEWER_NAME) return
+    this.releaseUnreviewed(summary.projectId, 'O Revisor encontrou um erro e não concluiu.')
+  }
+
+  /** Há uma entrega do projeto esperando o Revisor? (para as telas) */
+  reviewing(projectId: string): boolean {
+    return this.reviews.has(projectId)
   }
 
   /** Projeto pelo id ou pelo nome (como o maestro o chama). */
@@ -309,7 +458,12 @@ export class OrgManager {
    * Cria um projeto novo na pasta padrão do Clawos (já autorizado pelo usuário): a pasta,
    * o registro no app e a política "autônomo com limites", pronta para receber pedidos.
    */
-  async createProject(name: string, gitUrl?: string): Promise<Project> {
+  async createProject(
+    name: string,
+    gitUrl?: string,
+    /** Conexões (MCPs) que o projeto já nasce com. */
+    mcpServers: Record<string, McpServerConfig> = {},
+  ): Promise<Project> {
     if (!this.deps.createFolder) throw new Error('Criar projetos não está disponível.')
     const clean = name.trim()
     if (!clean) throw new Error('Informe o nome do projeto.')
@@ -324,7 +478,15 @@ export class OrgManager {
         path,
         name: clean,
         color: PROJECT_COLORS[this.deps.projects.list().length % PROJECT_COLORS.length]!,
-        config: { ...config, name: clean, autonomy: { level: 'limited', ...config.autonomy } },
+        config: {
+          ...config,
+          name: clean,
+          autonomy: { level: 'limited', ...config.autonomy },
+          ...(Object.keys({ ...mcpServers, ...config.mcpServers }).length > 0 && {
+            // O que já vier no repositório clonado vence o que o maestro propôs.
+            mcpServers: { ...mcpServers, ...config.mcpServers },
+          }),
+        },
         secrets: {},
         writeConfig: true,
         permissionDefault: 'ask',
@@ -347,6 +509,7 @@ export class OrgManager {
   async assign(managerSessionId: string, roleName: string, task: string): Promise<string> {
     const { projectId } = this.deps.repo.get(managerSessionId).summary
     const agent = await this.agent(projectId, roleName)
+    this.touched.add(projectId)
     this.deps.sessions.enqueue(agent.id, `Tarefa do Gerente:\n${task.trim()}`)
     return `Tarefa entregue ao agente de ${agent.roleName}. O relato dele chega quando terminar; encerre o turno.`
   }
@@ -365,9 +528,12 @@ export class OrgManager {
    * Relato de uma sessão: sobe para quem está acima. O de um agente de função vai só para
    * o gerente (`internal`); o do gerente vai para o maestro e também para o usuário.
    */
-  report(sessionId: string, report: StatusReport): 'internal' | 'user' {
+  report(sessionId: string, report: StatusReport, worked = false): 'internal' | 'user' {
     const { summary } = this.deps.repo.get(sessionId)
+    if (worked) this.touched.add(summary.projectId)
     if (summary.role === 'agent') {
+      // O Revisor fala pelo parecer (`review_verdict`); um relato comum dele é só ruído.
+      if (summary.roleName === REVIEWER_NAME) return 'internal'
       const manager = this.deps.repo.findByRole(summary.projectId, 'manager')
       if (!manager) return 'user'
       this.deps.sessions.enqueue(
@@ -377,19 +543,20 @@ export class OrgManager {
       return 'internal'
     }
     if (summary.role === 'manager') {
-      // Pedido fechado: o próximo começa com o time em branco.
-      if (report.status === 'done') {
-        this.approvedTeam.delete(summary.projectId)
-        this.unplanned.delete(summary.projectId)
+      // "Pronto" com trabalho feito passa pelo Revisor antes de chegar a quem pediu. Uma
+      // entrega já em revisão (o gerente corrigiu e avisou de novo) volta para ele.
+      const needsReview =
+        report.status === 'done' &&
+        reviewEnabled(this.autonomy(summary.projectId)) &&
+        (this.touched.has(summary.projectId) || this.reviews.has(summary.projectId))
+      if (needsReview) {
+        void this.startReview(sessionId, summary.projectId, report)
+        return 'internal'
       }
-      const maestro = this.deps.repo.findByRole(MAESTRO_PROJECT, 'maestro')
-      if (maestro) {
-        const project = this.deps.projects.get(summary.projectId)
-        this.deps.sessions.enqueue(
-          maestro.summary.id,
-          reportMessage(`Gerente do projeto "${project.name}"`, report),
-        )
-      }
+      this.reviews.get(summary.projectId)?.timer?.cancel()
+      this.reviews.delete(summary.projectId)
+      this.deliver(sessionId, summary.projectId, report)
+      return 'internal'
     }
     return 'user'
   }
@@ -399,8 +566,9 @@ export class OrgManager {
     if (summary.role === 'maestro') return maestroBrief()
     if (!summary.role) return undefined
     const project = this.deps.projects.get(summary.projectId)
-    return summary.role === 'manager'
-      ? managerBrief(project.name)
+    if (summary.role === 'manager') return managerBrief(project.name)
+    return summary.roleName === REVIEWER_NAME
+      ? reviewerBrief(project.name)
       : agentBrief(project.name, summary.roleName ?? summary.title)
   }
 }

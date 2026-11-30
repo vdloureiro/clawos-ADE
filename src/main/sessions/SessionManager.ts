@@ -55,6 +55,10 @@ interface LiveSession {
   continuations: number
   /** A próxima mensagem "do usuário" é uma continuação automática do Clawos. */
   autoPrompt: boolean
+  /** A próxima mensagem vem de outro agente (pedido, relato), não do usuário. */
+  internalPrompt: boolean
+  /** Mexeu em algo (editou, executou) desde o último relato? Decide se há o que revisar. */
+  workedSinceReport: boolean
   /** Último estado informado pelo agente, até o usuário ver ou responder. */
   report: (StatusReport & { at: number }) | null
 }
@@ -99,7 +103,9 @@ export interface SessionManagerDeps {
    * Organograma: encaminha o relato de uma sessão para quem está acima dela. Retorna
    * `internal` quando o relato não deve ir para a caixa de decisões do usuário.
    */
-  onReport?: (sessionId: string, report: StatusReport) => 'internal' | 'user'
+  onReport?: (sessionId: string, report: StatusReport, worked: boolean) => 'internal' | 'user'
+  /** Uma sessão teve erro (o organograma libera o que dependia dela). */
+  onSessionError?: (sessionId: string) => void
   /** A sessão está segurada (projeto pausado ou limite da assinatura)? Fila não anda. */
   heldBack?: (sessionId: string) => boolean
   /** Um agente bateu no limite da assinatura; `until` é quando dá para retomar. */
@@ -206,7 +212,7 @@ export class SessionManager {
     // Agente ocupado: a mensagem entra na fila e vira o próximo turno (é o que deixa mandar
     // um pedido atrás do outro para o maestro sem esperar ele terminar de despachar).
     if (current.chat.status === 'working' || current.chat.status === 'awaiting_permission') {
-      this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments }])
+      this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments, internal: false }])
       this.handleEvent(id, {
         type: 'notice',
         text: `Na fila (o agente está ocupado): ${text.replace(/\s+/g, ' ').slice(0, 120)}`,
@@ -225,7 +231,10 @@ export class SessionManager {
   }
 
   /** Mensagens de outros agentes esperando a sessão ficar livre (uma fila por sessão). */
-  private readonly inbox = new Map<string, { text: string; attachments: string[] }[]>()
+  private readonly inbox = new Map<
+    string,
+    { text: string; attachments: string[]; internal: boolean }[]
+  >()
 
   /**
    * Entrega uma mensagem a uma sessão sem esperar: se ela está livre, vira um turno agora;
@@ -236,7 +245,7 @@ export class SessionManager {
     const live = this.live.get(id)
     if (!live || live.chat.status === 'error' || live.chat.status === 'closed') {
       // Sessão fechada: religa e manda assim que estiver pronta.
-      this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments: [] }])
+      this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments: [], internal: true }])
       if (!live) this.open(id)
       else this.restart(id)
       return
@@ -247,10 +256,11 @@ export class SessionManager {
       !this.pendingPrompts.has(id) &&
       !this.deps.heldBack?.(id)
     ) {
+      live.internalPrompt = true
       this.prompt(id, text)
       return
     }
-    this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments: [] }])
+    this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments: [], internal: true }])
   }
 
   /** Entrega a próxima mensagem da fila, se a sessão está livre e não está segurada. */
@@ -260,7 +270,9 @@ export class SessionManager {
     const queue = this.inbox.get(id)
     const next = queue?.shift()
     if (queue?.length === 0) this.inbox.delete(id)
-    if (next !== undefined) this.prompt(id, next.text, next.attachments)
+    if (next === undefined) return
+    live.internalPrompt = next.internal
+    this.prompt(id, next.text, next.attachments)
   }
 
   /** Retomada (fim da pausa ou do limite): anda com as filas de quem está livre. */
@@ -614,6 +626,8 @@ export class SessionManager {
       turn: { worked: false, reported: false },
       continuations: 0,
       autoPrompt: false,
+      internalPrompt: false,
+      workedSinceReport: false,
       report: null,
     }
     this.live.set(summary.id, live)
@@ -729,14 +743,19 @@ export class SessionManager {
       // Mensagem do usuário zera a contagem; a continuação automática não.
       if (!live.autoPrompt) {
         live.continuations = 0
-        // O usuário respondeu: o aviso de estado anterior já foi visto.
-        live.report = null
+        // O usuário respondeu: o aviso de estado anterior já foi visto. Mensagem de outro
+        // agente não conta (senão o relato do Revisor apagaria a entrega recém-liberada).
+        if (!live.internalPrompt) live.report = null
       }
       live.autoPrompt = false
+      live.internalPrompt = false
       live.turn = { worked: false, reported: false }
     }
-    if (event.type === 'tool_call_start' && WORK_KINDS.has(event.toolCall.kind))
+    if (event.type === 'tool_call_start' && WORK_KINDS.has(event.toolCall.kind)) {
       live.turn.worked = true
+      live.workedSinceReport = true
+    }
+    if (event.type === 'error') this.deps.onSessionError?.(id)
     // Limite da assinatura: vem como erro ou como uma resposta curta do agente.
     if (event.type === 'error' || event.type === 'turn_end') {
       const last = live.chat.items.at(-1)
@@ -824,8 +843,18 @@ export class SessionManager {
     const live = this.live.get(id)
     if (!live) throw new Error('A sessão não está ativa.')
     live.turn.reported = true
-    // Relato de um agente de função sobe para o gerente dele, não para o usuário.
-    if (this.deps.onReport?.(id, report) === 'internal') return
+    const worked = live.workedSinceReport
+    live.workedSinceReport = false
+    // Relato de um agente de função sobe para o gerente dele, não para o usuário; o do
+    // gerente pode ficar retido até o Revisor aprovar.
+    if (this.deps.onReport?.(id, report, worked) === 'internal') return
+    this.setReport(id, report)
+  }
+
+  /** Publica o estado de uma sessão na caixa de decisões (entrega, bloqueio ou pergunta). */
+  setReport(id: string, report: StatusReport): void {
+    const live = this.live.get(id)
+    if (!live) return
     live.report = { ...report, at: Date.now() }
     if (report.status !== 'done')
       this.deps.notify(live.chat.info, 'permission', report.question ?? report.summary)

@@ -1,5 +1,12 @@
 import { useState } from 'react'
-import { ArrowUpRight, CheckCircle2, CircleAlert, Inbox, MessageCircleQuestion } from 'lucide-react'
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  CircleAlert,
+  Inbox,
+  MessageCircleQuestion,
+  ShieldCheck,
+} from 'lucide-react'
 import { needsUser, type Decision } from '@shared/chat'
 import { AgentIcon } from '@/components/agents/AgentIcon'
 import { PermissionCard } from '@/components/chat/PermissionCard'
@@ -176,6 +183,20 @@ function ReportCard({ decision }: { decision: Decision }) {
           <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground select-text">
             {report.question ?? report.summary}
           </p>
+          {report.review && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-xs select-text">
+              <ShieldCheck
+                className={cn(
+                  'mt-px size-3.5 shrink-0',
+                  report.review.startsWith('aprovada') ? 'text-emerald-500' : 'text-amber-500',
+                )}
+              />
+              <span>
+                <span className="font-medium">Revisão:</span>{' '}
+                <span className="text-muted-foreground">{report.review}</span>
+              </span>
+            </p>
+          )}
           {report.question && report.summary && (
             <p className="mt-1 text-xs whitespace-pre-wrap text-muted-foreground/80 select-text">
               {report.summary}

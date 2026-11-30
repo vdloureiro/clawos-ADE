@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MAESTRO_PROJECT } from '@shared/org'
+import type { StatusReport } from '@shared/chat'
 import type { SessionRole } from '@shared/types'
 import { openDatabase } from '../db'
 import { ProjectManager } from '../projects/ProjectManager'
@@ -24,6 +25,7 @@ function setup() {
   const cancelled: string[] = []
   const cleared: string[] = []
   const flushes: number[] = []
+  const delivered: { id: string; report: StatusReport }[] = []
   const created: { name: string; gitUrl?: string }[] = []
   const clock = { now: 1_000_000, timers: [] as { at: number; fn: () => void }[] }
   let n = 0
@@ -31,12 +33,18 @@ function setup() {
   const sessions = {
     create: (
       projectId: string,
-      _agent: undefined,
+      agent: 'claude' | 'codex' | undefined,
       _mode: string,
       options: { title?: string; role?: SessionRole; roleName?: string },
     ) => {
       const id = `s${++n}`
-      repo.create({ id, projectId, agentId: 'claude', title: options.title ?? 'x', ...options })
+      repo.create({
+        id,
+        projectId,
+        agentId: agent ?? 'claude',
+        title: options.title ?? 'x',
+        ...options,
+      })
       return Promise.resolve(repo.get(id).summary)
     },
     enqueue: (id: string, text: string) => void sent.push({ to: id, text }),
@@ -51,6 +59,7 @@ function setup() {
       return Promise.resolve()
     },
     clearInbox: (id: string) => void cleared.push(id),
+    setReport: (id: string, report: StatusReport) => void delivered.push({ id, report }),
     flushInboxes: () => void flushes.push(1),
   } as unknown as SessionManager
   const org = new OrgManager({
@@ -87,6 +96,7 @@ function setup() {
     flushes,
     clock,
     created,
+    delivered,
   }
 }
 
@@ -127,7 +137,7 @@ describe('OrgManager', () => {
   })
 
   it('relato do agente sobe só para o gerente; o do gerente vai ao maestro e ao usuário', async () => {
-    const { org, sent, name, loja } = setup()
+    const { org, sent, name, loja, delivered } = setup()
     const maestro = await org.maestro()
     const manager = await org.manager(loja.id)
     await org.assign(manager.id, 'Testes', 'Rodar a suíte')
@@ -140,9 +150,11 @@ describe('OrgManager', () => {
     ])
 
     sent.length = 0
+    // O relato do gerente é publicado pelo organograma: caixa de decisões e maestro.
     expect(org.report(manager.id, { status: 'blocked', summary: 'Sem acesso ao banco' })).toBe(
-      'user',
+      'internal',
     )
+    expect(delivered.at(-1)).toMatchObject({ id: manager.id, report: { status: 'blocked' } })
     expect(sent[0]!.to).toBe(maestro.id)
     expect(sent[0]!.text).toContain('Gerente do projeto "Loja": está travado')
     expect(name(manager.id)).toBe('Loja/Gerente')
@@ -154,7 +166,7 @@ describe('OrgManager', () => {
     const { org, loja } = setup()
     expect(org.brief(await org.maestro())).toContain('despachar, não executar')
     expect(org.brief(await org.manager(loja.id))).toContain('Gerente do projeto "Loja"')
-    expect(org.brief(await org.agent(loja.id, 'Revisor'))).toContain('agente de Revisor')
+    expect(org.brief(await org.agent(loja.id, 'Testes'))).toContain('agente de Testes')
   })
 })
 
@@ -323,7 +335,7 @@ describe('criar projetos', () => {
     })
     expect(text).toMatch(/Projeto "Site Novo" criado/)
     expect(created).toEqual([{ name: 'Site Novo', gitUrl: 'https://github.com/a/site.git' }])
-    expect(asked[1]!.context).toContain('será clonado')
+    expect(asked[1]!.context).toContain('clone de https://github.com/a/site.git')
     const project = projects.list().find((p) => p.name === 'Site Novo')!
     // Nasce autônomo com limites, pronto para o gerente trabalhar sem pedir a cada passo.
     expect(projects.readConfig(project.path).config.autonomy).toEqual({ level: 'limited' })
@@ -333,9 +345,253 @@ describe('criar projetos', () => {
     )
   })
 
+  it('uma autorização monta o projeto inteiro: conexões, subdomínio, e-mail e o primeiro pedido', async () => {
+    const { org, projects, sent, name } = setup()
+    const asked: { question: string; context?: string }[] = []
+    const hosting: string[] = []
+    const tools = orgTools({
+      org,
+      caller: () => ({ role: 'maestro', projectId: MAESTRO_PROJECT }),
+      askUser: (_id, q) => {
+        asked.push(q)
+        return Promise.resolve('Criar projeto')
+      },
+      setup: {
+        connections: () => [
+          { id: 'github', name: 'GitHub', description: 'Repositórios', global: true },
+          { id: 'playwright', name: 'Playwright', description: 'Navegador', global: false },
+          { id: 'vercel', name: 'Vercel', description: 'Deploys', global: false },
+        ],
+        buildConnection: (id) => ({ name: id, server: { command: 'npx', args: ['-y', id] } }),
+        hosting: () => Promise.resolve({ domains: ['exemplo.com', 'outro.com.br'] }),
+        createSubdomain: (label, domain) => {
+          hosting.push(`sub:${label}.${domain}`)
+          return Promise.resolve(`Subdomínio ${label}.${domain} criado.`)
+        },
+        createEmail: (projectId, email) => {
+          hosting.push(`email:${email}:${projects.get(projectId).name}`)
+          return email.startsWith('falha')
+            ? Promise.reject(new Error('cota de e-mails esgotada'))
+            : Promise.resolve(`Caixa ${email} criada.`)
+        },
+      },
+    })
+    const tool = (n: string) => tools.maestro.find((t) => t.name === n)!
+    const create = (args: Record<string, unknown>) =>
+      Promise.resolve(tool('create_project').run(args, { sessionId: 'm' }))
+
+    const options = await tool('project_options').run({}, { sessionId: 'm' })
+    expect(options).toContain('- playwright: Navegador')
+    expect(options).toContain('exemplo.com, outro.com.br')
+
+    // Proposta impossível é recusada antes de incomodar o usuário.
+    expect(await create({ name: 'X', reason: 'r', connections: ['supabase'] })).toMatch(
+      /indisponíveis: supabase/,
+    )
+    expect(await create({ name: 'X', reason: 'r', connections: ['github'] })).toMatch(
+      /indisponíveis: github/,
+    )
+    expect(await create({ name: 'X', reason: 'r', subdomain: 'app.naoexiste.com' })).toMatch(
+      /não é de nenhum domínio/,
+    )
+    expect(asked).toEqual([])
+
+    sent.length = 0
+    const text = await create({
+      name: 'Clínica Sorriso',
+      reason: 'Site institucional da clínica.',
+      connections: ['playwright', 'vercel'],
+      subdomain: 'sorriso.exemplo.com',
+      email: 'contato@exemplo.com',
+      first_request: 'Monte a página inicial em Next.js com formulário de contato.',
+    })
+    // Uma pergunta só, com a proposta inteira.
+    expect(asked).toHaveLength(1)
+    for (const part of [
+      'Playwright, Vercel',
+      'sorriso.exemplo.com',
+      'contato@exemplo.com',
+      'Next.js',
+    ])
+      expect(asked[0]!.context).toContain(part)
+    const project = projects.list().find((p) => p.name === 'Clínica Sorriso')!
+    expect(Object.keys(projects.readConfig(project.path).config.mcpServers ?? {})).toEqual([
+      'playwright',
+      'vercel',
+    ])
+    expect(hosting).toEqual([
+      'sub:sorriso.exemplo.com',
+      'email:contato@exemplo.com:Clínica Sorriso',
+    ])
+    // O primeiro pedido já foi entregue ao gerente do projeto novo.
+    expect(sent).toHaveLength(1)
+    expect(name(sent[0]!.to)).toBe('Clínica Sorriso/Gerente')
+    expect(sent[0]!.text).toContain('Next.js')
+    expect(text).toContain('Conexões ligadas: playwright, vercel.')
+
+    // Falha na hospedagem não desfaz o projeto: é relatada e o resto segue.
+    const partial = await create({
+      name: 'Outro Site',
+      reason: 'r',
+      email: 'falha@exemplo.com',
+      first_request: 'Comece.',
+    })
+    expect(partial).toContain('FALHOU criar o e-mail: cota de e-mails esgotada')
+    expect(partial).toContain('Projeto "Outro Site" criado')
+    expect(name(sent.at(-1)!.to)).toBe('Outro Site/Gerente')
+  })
+
   it('não cria projeto com nome repetido', async () => {
     const { org } = setup()
     await expect(org.createProject('loja')).rejects.toThrow(/Já existe um projeto chamado "Loja"/)
+  })
+})
+
+describe('revisão antes da entrega', () => {
+  const autonomous = (projects: ReturnType<typeof setup>['projects'], id: string, extra = {}) =>
+    projects.writeConfig(id, {
+      autonomy: { level: 'limited', done: ['Os testes passam'], ...extra },
+    })
+  const tick = async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+
+  it('entrega com trabalho feito fica retida até o Revisor aprovar', async () => {
+    const { org, projects, sent, name, loja, delivered } = setup()
+    autonomous(projects, loja.id)
+    const maestro = await org.maestro()
+    const manager = await org.manager(loja.id)
+    sent.length = 0
+
+    expect(org.report(manager.id, { status: 'done', summary: 'Cupom implementado' }, true)).toBe(
+      'internal',
+    )
+    await tick()
+    // Nada chegou ao usuário nem ao maestro: o pedido foi para o Revisor.
+    expect(delivered).toEqual([])
+    expect(sent).toHaveLength(1)
+    const reviewer = sent[0]!.to
+    expect(name(reviewer)).toBe('Loja/Revisor')
+    expect(sent[0]!.text).toContain('Cupom implementado')
+    expect(sent[0]!.text).toContain('- Os testes passam')
+    expect(org.reviewing(loja.id)).toBe(true)
+
+    org.reviewVerdict(reviewer, 'approved', 'Rodei os 42 testes.')
+    expect(delivered).toEqual([
+      {
+        id: manager.id,
+        report: {
+          status: 'done',
+          summary: 'Cupom implementado',
+          review: 'aprovada. Rodei os 42 testes.',
+        },
+      },
+    ])
+    expect(sent.at(-1)!.to).toBe(maestro.id)
+    expect(sent.at(-1)!.text).toContain('Revisão: aprovada. Rodei os 42 testes.')
+    expect(org.reviewing(loja.id)).toBe(false)
+  })
+
+  it('ajustes voltam para o gerente; depois do limite de rodadas, a decisão é do usuário', async () => {
+    const { org, projects, sent, loja, delivered } = setup()
+    autonomous(projects, loja.id)
+    const manager = await org.manager(loja.id)
+    org.report(manager.id, { status: 'done', summary: 'v1' }, true)
+    await tick()
+    const reviewer = (await org.agent(loja.id, 'Revisor')).id
+
+    sent.length = 0
+    org.reviewVerdict(reviewer, 'changes', 'O teste de frete quebra.')
+    expect(delivered).toEqual([])
+    expect(sent[0]).toMatchObject({ to: manager.id })
+    expect(sent[0]!.text).toContain('rodada 1 de 2')
+    expect(sent[0]!.text).toContain('O teste de frete quebra.')
+
+    // O gerente corrige e avisa de novo: volta para o Revisor, mesmo sem trabalho novo marcado.
+    sent.length = 0
+    org.report(manager.id, { status: 'done', summary: 'v2' })
+    await tick()
+    expect(sent[0]).toMatchObject({ to: reviewer })
+    expect(sent[0]!.text).toContain('rodada 2')
+
+    org.reviewVerdict(reviewer, 'changes', 'Ainda quebra.')
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0]!.report).toMatchObject({
+      status: 'need_user',
+      summary: 'v2',
+      review: 'pede ajustes. Ainda quebra.',
+    })
+    expect(delivered[0]!.report.question).toContain('2 rodadas')
+  })
+
+  it('não revisa o que não precisa: sem trabalho, desligada, sem autonomia, bloqueio', async () => {
+    const { org, projects, loja, blog, delivered } = setup()
+    autonomous(projects, loja.id)
+    const lojaMgr = await org.manager(loja.id)
+    const blogMgr = await org.manager(blog.id)
+    // Só respondeu uma pergunta: vai direto.
+    org.report(lojaMgr.id, { status: 'done', summary: 'São 3 páginas.' })
+    // Bloqueio não é entrega.
+    org.report(lojaMgr.id, { status: 'blocked', summary: 'Sem acesso' }, true)
+    // Projeto sem política de autonomia.
+    org.report(blogMgr.id, { status: 'done', summary: 'Post publicado' }, true)
+    // Revisão desligada no projeto.
+    autonomous(projects, loja.id, { review: false })
+    org.report(lojaMgr.id, { status: 'done', summary: 'Ajuste feito' }, true)
+    expect(delivered.map((d) => d.report.summary)).toEqual([
+      'São 3 páginas.',
+      'Sem acesso',
+      'Post publicado',
+      'Ajuste feito',
+    ])
+    expect(delivered.every((d) => d.report.review === undefined)).toBe(true)
+  })
+
+  it('trabalho dos agentes conta: a entrega do gerente passa pela revisão', async () => {
+    const { org, projects, sent, loja, delivered } = setup()
+    autonomous(projects, loja.id)
+    const manager = await org.manager(loja.id)
+    await org.assign(manager.id, 'Front-end', 'Campo de cupom')
+    org.report(manager.id, { status: 'done', summary: 'Entregue pelo time' })
+    await tick()
+    expect(delivered).toEqual([])
+    expect(sent.at(-1)!.text).toContain('Pedido de revisão')
+  })
+
+  it('revisor que some ou dá erro não segura a entrega: sai marcada como não revisada', async () => {
+    const { org, projects, loja, delivered, clock } = setup()
+    autonomous(projects, loja.id)
+    const manager = await org.manager(loja.id)
+    org.report(manager.id, { status: 'done', summary: 'v1' }, true)
+    await tick()
+    expect(clock.timers).toHaveLength(1)
+    clock.timers[0]!.fn()
+    expect(delivered[0]!.report.review).toMatch(/^não revisada\. O Revisor não respondeu/)
+
+    org.report(manager.id, { status: 'done', summary: 'v2' }, true)
+    await tick()
+    org.sessionError((await org.agent(loja.id, 'Revisor')).id)
+    expect(delivered[1]!.report.review).toMatch(/encontrou um erro/)
+    // Relato comum do Revisor não vai para ninguém (ele fala pelo parecer).
+    expect(
+      org.report((await org.agent(loja.id, 'Revisor')).id, { status: 'done', summary: 'x' }),
+    ).toBe('internal')
+    // Erro de outro agente não libera nada.
+    org.sessionError(manager.id)
+    expect(delivered).toHaveLength(2)
+  })
+
+  it('o Revisor recebe as instruções dele e o agente escolhido no projeto', async () => {
+    const { org, projects, loja } = setup()
+    autonomous(projects, loja.id, { reviewer: 'codex' })
+    const manager = await org.manager(loja.id)
+    org.report(manager.id, { status: 'done', summary: 'v1' }, true)
+    await tick()
+    const reviewer = await org.agent(loja.id, 'Revisor')
+    expect(reviewer.agentId).toBe('codex')
+    expect(org.brief(reviewer)).toContain('Você é o Revisor')
+    expect(org.brief(reviewer)).toContain('Não corrija nada')
   })
 })
 

@@ -5,6 +5,7 @@ import {
   DEFAULT_MAX_CONTINUATIONS,
   DONE_PRESETS,
   LEVEL_LABEL,
+  reviewEnabled,
   type AutonomyConfig,
 } from '@shared/autonomy'
 import type { ProjectConfig } from '@shared/project'
@@ -42,6 +43,7 @@ export function AutonomyTab({
   const presets: readonly string[] = DONE_PRESETS
   const custom = done.filter((d) => !presets.includes(d))
   const autonomous = autonomy.level === 'limited' || autonomy.level === 'free'
+  const reviewing = reviewEnabled(autonomy)
 
   return (
     <div className="max-w-xl space-y-6">
@@ -157,6 +159,67 @@ export function AutonomyTab({
             'Um trecho por linha: se ele aparecer num comando, o Clawos pergunta\nEx.: deploy:prod'
           }
         />
+      </section>
+
+      <section className="space-y-2">
+        <div>
+          <Label>Revisão antes da entrega</Label>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Quando o gerente diz que terminou, um agente Revisor confere a entrega contra a
+            definição de pronto (vê o que mudou, roda os testes) antes de ela chegar em você. Se
+            faltar algo, devolve para correção, até 2 vezes; depois disso a decisão é sua.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <div
+            className="flex rounded-md border p-0.5 text-xs"
+            role="radiogroup"
+            aria-label="Revisão"
+          >
+            {(
+              [
+                [true, 'Ligada'],
+                [false, 'Desligada'],
+              ] as [boolean, string][]
+            ).map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                role="radio"
+                aria-checked={reviewing === value}
+                onClick={() =>
+                  // Guarda só quando difere do padrão do nível, para o YAML ficar limpo.
+                  update({
+                    review: value === reviewEnabled({ level: autonomy.level }) ? undefined : value,
+                  })
+                }
+                className={cn(
+                  'rounded px-2.5 py-1',
+                  reviewing === value ? 'bg-accent font-medium' : 'text-muted-foreground',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label="Quem revisa"
+            disabled={!reviewing}
+            className="h-8 rounded-md border bg-background px-2 text-xs disabled:opacity-50"
+            value={autonomy.reviewer ?? ''}
+            onChange={(e) =>
+              update({ reviewer: (e.target.value || undefined) as AutonomyConfig['reviewer'] })
+            }
+          >
+            <option value="">Mesmo agente do gerente, numa conversa nova</option>
+            <option value="claude">Sempre o Claude</option>
+            <option value="codex">Sempre o Codex (outro modelo revisando)</option>
+          </select>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          Só entregas com trabalho feito são revisadas; uma resposta a uma pergunta vai direto. A
+          revisão consome o limite da assinatura como qualquer agente.
+        </p>
       </section>
 
       <section className={cn('space-y-1.5', !autonomous && 'opacity-50')}>

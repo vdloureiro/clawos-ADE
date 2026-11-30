@@ -256,13 +256,16 @@ O workspace deixa de ser "projetos com vários chats" e passa a ser uma empresa:
 
 ## Fase 6 — Revisor antes da entrega
 
-- Ao final de cada trabalhador e do objetivo, um agente revisor (por padrão de outro modelo: Codex revisa Claude e vice-versa) confere o diff contra a definição de pronto e roda os testes.
-- Reprovou: volta para o autor com os pontos, até um limite de rodadas; depois escala para você.
-- Aprovou: a entrega chega na caixa de decisões com um resumo do que foi feito, do que foi testado e do que ficou de fora.
+**Estado (2026-11-30): feita.**
 
-**Pronto quando**
-
-- Uma entrega com defeito plantado de propósito é barrada pelo revisor antes de chegar em você.
+- O Revisor é mais um agente fixo do projeto. Quando o gerente informa que terminou e houve trabalho de verdade (ele editou ou executou algo, ou distribuiu para agentes), a entrega fica retida e vai para o Revisor, que confere contra a definição de pronto olhando o que mudou no projeto. Lógica em [OrgManager.ts](../src/main/org/OrgManager.ts).
+- **Aprovada:** a entrega é liberada para a caixa de Decisões e para o maestro, com o parecer junto.
+- **Com ajustes:** os pontos voltam para o gerente corrigir. São até 2 rodadas; depois disso a decisão vai para o usuário.
+- **Não revisa:** resposta a uma pergunta (sem trabalho feito), bloqueios, projetos sem autonomia definida ou com a revisão desligada.
+- **Revisor indisponível** (erro, ou 15 minutos sem responder): a entrega é liberada marcada como "não revisada", para nada ficar preso.
+- Configuração na aba Autonomia: ligada por padrão nos níveis autônomos; dá para desligar e escolher quem revisa.
+- **Diferença em relação ao plano:** o padrão é o mesmo agente do gerente numa conversa nova, não outro modelo. O login do Codex neste computador falhou nos testes anteriores, e um revisor que não inicia atrasaria toda entrega. "Sempre o Codex" é uma opção por projeto.
+- Verificado com o Claude: uma entrega com defeito plantado (arquivo com 41 onde a definição de pronto pedia 17 + 25) foi barrada; o gerente corrigiu e a segunda rodada foi aprovada. Quando o pedido do usuário contradizia a definição de pronto, o gerente levou a decisão para Decisões em vez de entregar errado. Uma entrega correta foi aprovada e chegou à caixa com o parecer em 18 segundos.
 
 ---
 
@@ -275,13 +278,14 @@ O workspace deixa de ser "projetos com vários chats" e passa a ser uma empresa:
 
 ## Fase 7 — Projeto novo a partir de uma frase
 
-- Ferramentas novas: `create_project` (pasta, git, `project.yaml`), `enable_mcp` (escolhe entre as conexões globais), mais as das fases 1 e 2.
-- Fluxo: "novo projeto: landing page do cliente X com formulário e e-mail de contato". O maestro propõe pasta, stack, conexões, subdomínio e e-mail; você aprova; ele cria tudo e já abre o primeiro objetivo.
-- O assistente atual de novo projeto continua existindo para quem quer configurar à mão.
+**Estado (2026-11-30): feita.**
 
-**Pronto quando**
-
-- Uma frase gera um projeto com pasta, repositório, MCPs ligados, subdomínio e e-mail criados e variáveis no cofre, com uma única aprovação.
+- O maestro consulta `project_options` (conexões que podem ser ligadas sem pedir nada, as que já são globais, e os domínios da hospedagem) e propõe tudo de uma vez com `create_project`: nome, conexões, subdomínio, e-mail e o primeiro pedido para o gerente. Ferramentas em [orgTools.ts](../src/main/org/orgTools.ts).
+- **Uma aprovação:** a proposta inteira aparece num cartão em Decisões. Aprovada, o Clawos cria a pasta (ou clona), grava a configuração com as conexões e a autonomia, cria o subdomínio e o e-mail no cPanel (senha no cofre do projeto) e entrega o primeiro pedido ao gerente.
+- Proposta impossível (conexão que pede chave, domínio que não é da hospedagem) é recusada antes de chegar ao usuário. Falha num passo de hospedagem é relatada e o resto do projeto segue.
+- Conexões que pedem chave (Supabase, Stripe…) ficam para o gerente, que pede a chave pelo campo seguro. Hostinger também fica para o gerente, pelo MCP dela.
+- Verificado com o Claude: "quero o site da Padaria Bom Dia, em HTML puro, vai precisar testar no navegador" gerou o projeto com a conexão do navegador, uma única aprovação, a página feita, testada, commitada e aprovada pelo Revisor, em 100 segundos.
+- Não verificado ao vivo: subdomínio e e-mail junto com o projeto (cobertos por testes; criar de verdade exigiria mexer na hospedagem real).
 
 ---
 

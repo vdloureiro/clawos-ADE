@@ -284,6 +284,8 @@ export interface StatusReport {
   status: 'done' | 'need_user' | 'blocked'
   summary: string
   question?: string
+  /** Parecer do Revisor, quando a entrega passou por revisão. */
+  review?: string
 }
 
 /**
