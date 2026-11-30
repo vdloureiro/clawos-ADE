@@ -390,6 +390,11 @@ export function registerIpcHandlers(): void {
     for (const name of Object.values(CPANEL_SECRETS)) sharedMcps.deleteSecret(name)
   })
 
+  handle('session:answer', (id, requestId, answer) =>
+    sessions.answerQuestion(id, requestId, answer),
+  )
+  handle('decisions:list', () => sessions.decisions())
+  handle('decisions:dismiss', (id) => sessions.dismissReport(id))
   handle('session:secret', (id, requestId, value, scope) =>
     sessions.provideSecret(id, requestId, value, scope),
   )

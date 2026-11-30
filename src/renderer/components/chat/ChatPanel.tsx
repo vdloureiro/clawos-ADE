@@ -16,6 +16,7 @@ import { McpSessionDialog } from './McpSessionDialog'
 import { PermissionsDialog } from './PermissionsDialog'
 import { MessageActions, PinnedBanner } from './MessageActions'
 import { PermissionCard } from './PermissionCard'
+import { QuestionCard } from './QuestionCard'
 import { SecretCard } from './SecretCard'
 import { PlanView } from './PlanView'
 import { ThoughtBlock } from './ThoughtBlock'
@@ -381,6 +382,13 @@ const ChatItemView = memo(function ChatItemView({
           onSubmit={(value, scope) =>
             window.clawos.invoke('session:secret', sessionId, item.id, value, scope)
           }
+        />
+      )
+    case 'question':
+      return (
+        <QuestionCard
+          item={item}
+          onAnswer={(answer) => window.clawos.invoke('session:answer', sessionId, item.id, answer)}
         />
       )
     case 'plan':

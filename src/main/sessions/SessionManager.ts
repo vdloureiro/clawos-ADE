@@ -1,7 +1,7 @@
 import { readFileRetrying } from '../fs/readRetry'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { applyEvent, createChatState, type ChatState } from '@shared/chat'
+import { applyEvent, createChatState, type ChatState, type Decision } from '@shared/chat'
 import type {
   AgentId,
   MergeResult,
@@ -52,7 +52,20 @@ interface LiveSession {
   continuations: number
   /** A próxima mensagem "do usuário" é uma continuação automática do Clawos. */
   autoPrompt: boolean
+  /** Último estado informado pelo agente, até o usuário ver ou responder. */
+  report: (StatusReport & { at: number }) | null
 }
+
+/** Eventos que mudam a caixa de decisões. */
+const DECISION_EVENTS = new Set<SessionEvent['type']>([
+  'permission_request',
+  'permission_resolved',
+  'secret_request',
+  'secret_resolved',
+  'question_request',
+  'question_resolved',
+  'user_message',
+])
 
 /** Tipos de ferramenta que contam como trabalho (uma pergunta respondida não conta). */
 const WORK_KINDS = new Set(['edit', 'execute', 'delete', 'move'])
@@ -66,7 +79,10 @@ export interface SessionManagerDeps {
   /** Pasta neutra do `npx` dos MCPs. */
   npxPrefix?: string
   /** Envia um evento para o renderer. */
-  send: (channel: 'session:event' | 'sessions:changed', payload: unknown) => void
+  send: (
+    channel: 'session:event' | 'sessions:changed' | 'decisions:changed',
+    payload: unknown,
+  ) => void
   /** Avisa o usuário (notificação do SO) que uma sessão terminou ou precisa de aprovação. */
   notify: (session: SessionInfo, kind: 'finished' | 'permission', detail: string) => void
   /** Branch git atual da pasta, ou null. */
@@ -147,7 +163,9 @@ export class SessionManager {
       .map((item) =>
         item.kind === 'secret' && item.outcome === undefined
           ? { ...item, outcome: 'cancelled' as const }
-          : item,
+          : item.kind === 'question' && item.answer === undefined
+            ? { ...item, answer: null }
+            : item,
       )
     this.startAgent(summary, acpSessionId, items, config)
     this.changed(summary.projectId)
@@ -416,6 +434,14 @@ export class SessionManager {
 
   /** Conversa fechando: quem esperava uma chave recebe "cancelado". */
   private cancelSecrets(id: string): void {
+    for (const [requestId, question] of this.pendingQuestions) {
+      if (question.sessionId !== id) continue
+      this.pendingQuestions.delete(requestId)
+      if (this.live.has(id))
+        this.handleEvent(id, { type: 'question_resolved', requestId, answer: null })
+      question.resolve(null)
+    }
+    this.decisionsChanged()
     for (const [requestId, approval] of this.pendingApprovals) {
       if (approval.sessionId !== id) continue
       this.pendingApprovals.delete(requestId)
@@ -491,6 +517,7 @@ export class SessionManager {
       turn: { worked: false, reported: false },
       continuations: 0,
       autoPrompt: false,
+      report: null,
     }
     this.live.set(summary.id, live)
 
@@ -576,6 +603,13 @@ export class SessionManager {
     if (!live) return
     live.chat = applyEvent(live.chat, event)
     this.deps.send('session:event', { sessionId: id, event })
+    if (DECISION_EVENTS.has(event.type)) {
+      if ('requestId' in event) {
+        if (event.type.endsWith('_request')) this.requestedAt.set(event.requestId, Date.now())
+        else this.requestedAt.delete(event.requestId)
+      }
+      this.decisionsChanged()
+    }
     this.trackEdits(id, live, event)
 
     if (event.type === 'status_change') {
@@ -592,7 +626,11 @@ export class SessionManager {
     }
     if (event.type === 'user_message') {
       // Mensagem do usuário zera a contagem; a continuação automática não.
-      if (!live.autoPrompt) live.continuations = 0
+      if (!live.autoPrompt) {
+        live.continuations = 0
+        // O usuário respondeu: o aviso de estado anterior já foi visto.
+        live.report = null
+      }
       live.autoPrompt = false
       live.turn = { worked: false, reported: false }
     }
@@ -667,8 +705,94 @@ export class SessionManager {
     const live = this.live.get(id)
     if (!live) throw new Error('A sessão não está ativa.')
     live.turn.reported = true
+    live.report = { ...report, at: Date.now() }
     if (report.status !== 'done')
       this.deps.notify(live.chat.info, 'permission', report.question ?? report.summary)
+    this.decisionsChanged()
+  }
+
+  // -------------------------------------------------------------------------
+  // Caixa de decisões
+
+  private readonly pendingQuestions = new Map<
+    string,
+    { sessionId: string; resolve: (answer: string | null) => void }
+  >()
+  /** Quando cada pedido pendente chegou (para ordenar a caixa de decisões). */
+  private readonly requestedAt = new Map<string, number>()
+
+  /** Pergunta do agente ao usuário (`ask_user`): espera a resposta sem encerrar o turno. */
+  askUser(
+    id: string,
+    input: { question: string; options: string[]; context?: string },
+  ): Promise<string | null> {
+    const live = this.live.get(id)
+    if (!live) throw new Error('A sessão não está ativa.')
+    const requestId = randomUUID()
+    return new Promise((resolve) => {
+      this.pendingQuestions.set(requestId, { sessionId: id, resolve })
+      this.handleEvent(id, { type: 'question_request', requestId, ...input })
+      this.handleEvent(id, { type: 'status_change', status: 'awaiting_permission' })
+      this.deps.notify(live.chat.info, 'permission', input.question)
+    })
+  }
+
+  /** Resposta do usuário a uma pergunta do agente. */
+  answerQuestion(id: string, requestId: string, answer: string | null): void {
+    const pending = this.pendingQuestions.get(requestId)
+    if (!pending) throw new Error('Esta pergunta já foi respondida ou a conversa foi encerrada.')
+    const clean = answer?.trim() || null
+    this.pendingQuestions.delete(requestId)
+    if (this.live.has(id)) {
+      this.handleEvent(id, { type: 'question_resolved', requestId, answer: clean })
+      this.handleEvent(id, { type: 'status_change', status: 'working' })
+    }
+    pending.resolve(clean)
+  }
+
+  /** O usuário viu o aviso de estado (entrega ou bloqueio) de uma conversa. */
+  dismissReport(id: string): void {
+    const live = this.live.get(id)
+    if (!live?.report) return
+    live.report = null
+    this.decisionsChanged()
+  }
+
+  /** Tudo que espera o usuário agora, de todas as conversas ativas, do mais antigo. */
+  decisions(): Decision[] {
+    const out: Decision[] = []
+    for (const [sessionId, live] of this.live) {
+      const { projectId, title, agentId } = live.chat.info
+      const base = { sessionId, projectId, sessionTitle: title, agentId }
+      for (const item of live.chat.items) {
+        const pending =
+          (item.kind === 'permission' && item.resolution === undefined) ||
+          (item.kind === 'secret' && item.outcome === undefined) ||
+          (item.kind === 'question' && item.answer === undefined)
+        if (!pending) continue
+        out.push({
+          ...base,
+          id: item.id,
+          at: this.requestedAt.get(item.id) ?? 0,
+          item: item as Decision['item'],
+        })
+      }
+      if (live.report) {
+        const { at, ...report } = live.report
+        out.push({ ...base, id: `report:${sessionId}`, at, report })
+      }
+    }
+    return out.sort((a, b) => a.at - b.at)
+  }
+
+  private decisionsTimer: NodeJS.Timeout | null = null
+
+  /** Avisa as telas que a caixa de decisões mudou (agrupando rajadas de eventos). */
+  private decisionsChanged(): void {
+    this.decisionsTimer ??= setTimeout(() => {
+      this.decisionsTimer = null
+      this.deps.send('decisions:changed', {})
+    }, 50)
   }
 
   /** Avisa quando outra sessão na mesma pasta já editou o arquivo que esta acabou de editar. */

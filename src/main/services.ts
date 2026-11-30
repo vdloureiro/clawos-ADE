@@ -120,6 +120,7 @@ export function initServices(): Services {
     requestSecret: (id, request) => sessions.requestSecret(id, request),
     writeEnvFile: (id, file, variables) => sessions.writeEnvFile(id, file, variables),
     reportStatus: (id, report) => sessions.reportStatus(id, report),
+    askUser: (id, question) => sessions.askUser(id, question),
   })
   const hostingTools = cpanelTools({
     client: () => {

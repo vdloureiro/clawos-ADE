@@ -38,6 +38,16 @@ export type ChatItem =
       outcome?: SecretOutcome
       scope?: SecretScope
     }
+  | {
+      /** Pergunta objetiva do agente (ferramenta `ask_user`). */
+      kind: 'question'
+      id: string
+      question: string
+      options: string[]
+      context?: string
+      /** `undefined` = aguardando; `null` = cancelada; string = resposta. */
+      answer?: string | null
+    }
   | { kind: 'plan'; id: string; entries: PlanEntryView[] }
   | { kind: 'notice'; id: string; text: string }
   | { kind: 'error'; id: string; message: string }
@@ -131,6 +141,26 @@ export function applyEvent(state: ChatState, event: SessionEvent): ChatState {
           },
         ],
       }
+    case 'question_request':
+      return {
+        ...state,
+        items: [
+          ...state.items,
+          {
+            kind: 'question',
+            id: event.requestId,
+            question: event.question,
+            options: event.options,
+            ...(event.context && { context: event.context }),
+          },
+        ],
+      }
+    case 'question_resolved': {
+      const index = state.items.findIndex((i) => i.kind === 'question' && i.id === event.requestId)
+      const item = state.items[index]
+      if (!item || item.kind !== 'question') return state
+      return { ...state, items: replaceAt(state.items, index, { ...item, answer: event.answer }) }
+    }
     case 'auto_approved':
       return { ...state, autoApproved: (state.autoApproved ?? 0) + 1 }
     case 'permission_resolved': {
@@ -245,3 +275,36 @@ function replaceAt<T>(items: T[], index: number, value: T): T[] {
   copy[index] = value
   return copy
 }
+
+// ---------------------------------------------------------------------------
+// Caixa de decisões
+
+/** Estado da tarefa informado pelo agente ao terminar (`report_status`). */
+export interface StatusReport {
+  status: 'done' | 'need_user' | 'blocked'
+  summary: string
+  question?: string
+}
+
+/**
+ * Algo que espera o usuário, de qualquer conversa de qualquer projeto: um pedido de
+ * permissão, de chave, uma pergunta do agente, ou o aviso de que ele terminou/travou.
+ */
+export interface Decision {
+  /** Id do pedido (ou `report:<sessão>` para avisos de estado). */
+  id: string
+  sessionId: string
+  projectId: string
+  sessionTitle: string
+  agentId: SessionInfo['agentId']
+  /** Quando o pedido chegou (ms). */
+  at: number
+  /** Pedido pendente, no mesmo formato do item do chat (reaproveita os cartões). */
+  item?: Extract<ChatItem, { kind: 'permission' | 'secret' | 'question' }>
+  /** Aviso de estado do agente. `done` é uma entrega para revisar. */
+  report?: StatusReport
+}
+
+/** A decisão trava o agente (ele está parado esperando)? Entregas prontas não travam. */
+export const needsUser = (decision: Decision): boolean =>
+  decision.item !== undefined || decision.report?.status !== 'done'

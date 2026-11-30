@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Command } from 'cmdk'
 import {
   FolderPlus,
+  Inbox,
   LayoutDashboard,
   ListTodo,
   PanelRight,
@@ -73,6 +74,9 @@ export function CommandPalette() {
               onSelect={run(() => setView({ kind: 'tasks', projectId: null }))}
             >
               <ListTodo className="size-4" /> Todas as tarefas
+            </Command.Item>
+            <Command.Item className={item} onSelect={run(() => setView({ kind: 'decisions' }))}>
+              <Inbox className="size-4" /> Decisões (o que espera você)
             </Command.Item>
             <Command.Item className={item} onSelect={run(() => setView({ kind: 'mesa' }))}>
               <LayoutDashboard className="size-4" /> Abrir a Mesa (conversas de vários projetos)

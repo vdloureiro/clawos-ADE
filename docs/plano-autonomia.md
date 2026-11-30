@@ -174,6 +174,16 @@ Não entra como automação completa (captcha, SMS, termos de uso). Entra como r
 
 ---
 
+### Estado da fase 4 (2026-11-30)
+
+- Item "Decisões" no topo da barra lateral, com contador do que trava algum agente. Tela em [DecisionsView.tsx](../src/renderer/components/decisions/DecisionsView.tsx): cada pedido mostra projeto, agente e conversa, e é respondido ali mesmo com os mesmos cartões do chat (permissão, chave, pergunta). "Abrir" leva à conversa.
+- Ferramenta `ask_user`: o agente pergunta com opções prontas e fica esperando sem encerrar o turno; a resposta volta para ele continuar. Cartão em [QuestionCard.tsx](../src/renderer/components/chat/QuestionCard.tsx).
+- Avisos de estado (`report_status`): "Travado" e "Precisa de você" entram como pendentes; "Entregue" fica numa seção separada, "Entregas para revisar", sem contar no número. Dá para responder dali (vira mensagem na conversa) ou marcar como visto.
+- A lista é montada no processo principal, a partir de todas as conversas ativas, então inclui conversas que não estão abertas na tela.
+- Verificado com o Claude numa conversa real: a pergunta apareceu na caixa com as opções, a resposta por um clique voltou ao agente, ele criou o arquivo com a opção escolhida e a entrega apareceu para revisar.
+- A mesma tela está ligada no modo celular, mas não foi conferida num aparelho. A notificação do sistema já existia e passou a valer também para perguntas.
+- Limite: a caixa cobre conversas com o agente ativo. Pedidos pendentes não sobrevivem a fechar o app (o agente é encerrado junto e o pedido é cancelado).
+
 ## Fase 5 — Agente maestro e time de trabalhadores
 
 **Conceito novo: objetivo.** Um objetivo tem descrição, definição de pronto, orçamento, um maestro e N trabalhadores. É gravado no banco (tabela nova) e liga as conversas e tarefas que nasceram dele.

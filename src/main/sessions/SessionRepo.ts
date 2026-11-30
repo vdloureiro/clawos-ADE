@@ -46,6 +46,7 @@ export function messageColumns(item: ChatItem): { role: string; kind: string } {
       return { role: 'assistant', kind: 'tool_call' }
     case 'permission':
     case 'secret':
+    case 'question':
       return { role: 'system', kind: 'permission' }
     case 'plan':
       return { role: 'assistant', kind: 'plan' }

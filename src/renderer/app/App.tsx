@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { useAgentsStore } from '@/stores/agents'
 import { useActiveProject, useProjectsStore } from '@/stores/projects'
 import { subscribeToSessionEvents, useSessionsStore } from '@/stores/sessions'
+import { subscribeToDecisions } from '@/stores/decisions'
 import { subscribeToTaskEvents } from '@/stores/tasks'
 import { useThemeStore } from '@/stores/theme'
 import { useUiStore } from '@/stores/ui'
@@ -91,9 +92,11 @@ export function App() {
     })
     const offCommand = window.clawos.on('app:command', ({ command }) => runCommand(command))
     const offTasks = subscribeToTaskEvents()
+    const offDecisions = subscribeToDecisions()
     return () => {
       window.removeEventListener('focus', onFocus)
       offTasks()
+      offDecisions()
       offSessions()
       offFocus()
       offCommand()
@@ -204,6 +207,7 @@ function MobileTitle() {
     const id = project ? s.activeByProject[project.id] : null
     return id ? (s.chats[id]?.info.title ?? null) : null
   })
+  if (view.kind === 'decisions') return <span className="text-sm font-medium">Decisões</span>
   if (view.kind === 'tasks') return <span className="text-sm font-medium">Tarefas</span>
   if (!project) return <span className="text-sm font-medium">Clawos</span>
   return (

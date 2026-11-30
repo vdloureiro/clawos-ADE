@@ -120,6 +120,15 @@ export type SessionEvent =
       reason?: string
     }
   | { type: 'permission_resolved'; requestId: string; optionId: string | null }
+  /** O agente fez uma pergunta objetiva ao usuário e espera a resposta para continuar. */
+  | {
+      type: 'question_request'
+      requestId: string
+      question: string
+      options: string[]
+      context?: string
+    }
+  | { type: 'question_resolved'; requestId: string; answer: string | null }
   /** A política de autonomia aprovou uma ação sem perguntar. */
   | { type: 'auto_approved'; title: string }
   /** O agente precisa de uma chave: o chat mostra um campo seguro (o valor nunca vem aqui). */

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- **Decisões**: novo item no topo da barra lateral que reúne tudo que espera você, de todas as conversas de todos os projetos: aprovações, pedidos de chave e perguntas dos agentes. Cada pedido mostra o projeto e a conversa e é respondido ali mesmo, com um clique, sem abrir o chat. O número ao lado mostra quantos agentes estão parados esperando.
+- **Perguntas com opções**: quando uma decisão é sua, o agente pergunta com respostas prontas (ferramenta `ask_user`) e continua o trabalho assim que você escolhe, em vez de encerrar e esperar você escrever.
+- **Entregas para revisar**: quando um agente informa que terminou, o resumo do que foi entregue aparece em Decisões; dá para pedir um ajuste dali ou marcar como visto.
+
 ## 0.12.0
 
 - **Autonomia por projeto**: nova aba "Autonomia" nas configurações do projeto, com três níveis. **Supervisionado** (pede autorização, como antes), **Autônomo com limites** (o agente trabalha sozinho e o Clawos só para para pedir aprovação em pagamentos novos, exclusões sem volta e comandos que exporiam chaves, mostrando o motivo) e **Livre**. Projetos novos nascem autônomos com limites; os existentes só mudam quando você escolher.

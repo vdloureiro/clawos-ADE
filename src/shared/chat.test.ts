@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent } from '@shared/types'
-import { applyEvent, createChatState, type ChatState } from './chat'
+import { applyEvent, createChatState, needsUser, type ChatState } from './chat'
 
 const info = {
   id: 's1',
@@ -97,6 +97,43 @@ describe('applyEvent', () => {
       scope: 'global',
     })
     expect(saved.items[0]).toMatchObject({ kind: 'secret', outcome: 'saved', scope: 'global' })
+  })
+
+  it('pergunta do agente guarda as opções e a resposta', () => {
+    const asked = run({
+      type: 'question_request',
+      requestId: 'q1',
+      question: 'Qual banco usar?',
+      options: ['Postgres', 'SQLite'],
+    })
+    expect(asked.items[0]).toEqual({
+      kind: 'question',
+      id: 'q1',
+      question: 'Qual banco usar?',
+      options: ['Postgres', 'SQLite'],
+    })
+    const answered = applyEvent(asked, {
+      type: 'question_resolved',
+      requestId: 'q1',
+      answer: 'SQLite',
+    })
+    expect(answered.items[0]).toMatchObject({ answer: 'SQLite' })
+  })
+
+  it('só o que trava o agente conta como pendente; entrega pronta não', () => {
+    const base = {
+      id: 'x',
+      sessionId: 's',
+      projectId: 'p',
+      sessionTitle: 't',
+      agentId: 'claude' as const,
+      at: 1,
+    }
+    expect(needsUser({ ...base, report: { status: 'done', summary: 'feito' } })).toBe(false)
+    expect(needsUser({ ...base, report: { status: 'blocked', summary: 'sem acesso' } })).toBe(true)
+    expect(
+      needsUser({ ...base, item: { kind: 'question', id: 'q', question: '?', options: [] } }),
+    ).toBe(true)
   })
 
   it('mantém um único plano atualizado', () => {

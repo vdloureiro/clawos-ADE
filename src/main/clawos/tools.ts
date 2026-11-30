@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { StatusReport } from '@shared/chat'
 import type { SecretOutcome, SecretScope } from '@shared/types'
 
 /** Nome reservado do MCP interno em toda sessão. */
@@ -48,18 +49,18 @@ export interface SecretRequest {
 export type SecretRequestResult =
   { outcome: 'exists' } | { outcome: SecretOutcome; scope?: SecretScope }
 
-/** Estado da tarefa informado pelo agente ao terminar (política de autonomia). */
-export interface StatusReport {
-  status: 'done' | 'need_user' | 'blocked'
-  summary: string
-  question?: string
-}
+export type { StatusReport }
 
 /** Acesso do servidor ao resto do app; injetado para os testes rodarem sem Electron. */
 export interface ClawosToolDeps {
   info: (sessionId: string) => SessionContextInfo
   /** Abre o campo seguro no chat e espera o usuário; o valor nunca passa por aqui. */
   requestSecret: (sessionId: string, request: SecretRequest) => Promise<SecretRequestResult>
+  /** Pergunta ao usuário e espera a resposta (null = conversa encerrada sem resposta). */
+  askUser: (
+    sessionId: string,
+    question: { question: string; options: string[]; context?: string },
+  ) => Promise<string | null>
   /** Registra que o agente informou o estado (para o Clawos não mandar continuar). */
   reportStatus: (sessionId: string, report: StatusReport) => void
   /** Grava variáveis do cofre num .env da pasta da conversa; devolve só nomes. */
@@ -130,6 +131,38 @@ export function clawosTools(deps: ClawosToolDeps): ClawosTool[] {
           default:
             return `O pedido de ${request.name} foi cancelado (a conversa foi encerrada).`
         }
+      },
+    },
+    {
+      name: 'ask_user',
+      description:
+        'Faz uma pergunta objetiva ao usuário e espera a resposta, sem encerrar o turno. ' +
+        'Use quando uma decisão é realmente do usuário (escolha de produto, de custo, de ' +
+        'direção) e você não consegue resolver pelo pedido, pelo código ou por um padrão ' +
+        'sensato. Ofereça opções prontas sempre que der; a recomendada vem primeiro. A ' +
+        'pergunta aparece na caixa de decisões do Clawos, e a resposta volta para você ' +
+        'continuar o trabalho.',
+      input: {
+        question: z.string().describe('A pergunta, completa e curta, que se entende sozinha'),
+        options: z
+          .array(z.string())
+          .max(6)
+          .optional()
+          .describe('Respostas prontas (2 a 4); o usuário também pode escrever outra'),
+        context: z
+          .string()
+          .optional()
+          .describe('O mínimo que o usuário precisa saber para decidir (1 a 3 frases)'),
+      },
+      run: async (args, caller) => {
+        const answer = await deps.askUser(caller.sessionId, {
+          question: args['question'] as string,
+          options: (args['options'] as string[] | undefined) ?? [],
+          context: args['context'] as string | undefined,
+        })
+        return answer === null
+          ? 'O usuário não respondeu (a conversa foi encerrada).'
+          : `Resposta do usuário: ${answer}`
       },
     },
     {

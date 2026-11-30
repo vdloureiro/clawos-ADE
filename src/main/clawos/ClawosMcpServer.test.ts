@@ -27,6 +27,7 @@ const deps = (overrides: Partial<ClawosToolDeps> = {}): ClawosToolDeps => ({
   info,
   requestSecret: () => Promise.resolve({ outcome: 'saved', scope: 'project' }),
   reportStatus: () => {},
+  askUser: () => Promise.resolve('sim'),
   writeEnvFile: (_id, file, variables) => ({
     path: file,
     written: Object.keys(variables),
@@ -173,6 +174,42 @@ describe('ClawosMcpServer', () => {
       'Gravado em .env: API_KEY. O arquivo foi adicionado ao .gitignore.',
     )
     expect(written).toEqual([{ sessionId: 's1', file: '.env', variables: { API_KEY: 'API_KEY' } }])
+    await client.close()
+  })
+
+  it('ask_user devolve a resposta do usuário e report_status registra o estado', async () => {
+    const asked: unknown[] = []
+    const reports: unknown[] = []
+    server = new ClawosMcpServer(
+      clawosTools(
+        deps({
+          askUser: (sessionId, question) => {
+            asked.push({ sessionId, ...question })
+            return Promise.resolve(question.question.includes('cancelada') ? null : 'Postgres')
+          },
+          reportStatus: (sessionId, report) => void reports.push({ sessionId, ...report }),
+        }),
+      ),
+    )
+    const client = await connect(remote(await server.configFor('s1')))
+    const text = async (name: string, args: Record<string, unknown>) =>
+      ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text
+
+    expect(
+      await text('ask_user', { question: 'Qual banco?', options: ['Postgres', 'SQLite'] }),
+    ).toBe('Resposta do usuário: Postgres')
+    expect(asked[0]).toEqual({
+      sessionId: 's1',
+      question: 'Qual banco?',
+      options: ['Postgres', 'SQLite'],
+      context: undefined,
+    })
+    expect(await text('ask_user', { question: 'pergunta cancelada' })).toMatch(/não respondeu/)
+
+    await text('report_status', { status: 'done', summary: 'Login pronto e testado' })
+    expect(reports).toEqual([
+      { sessionId: 's1', status: 'done', summary: 'Login pronto e testado' },
+    ])
     await client.close()
   })
 

@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   GitBranch,
+  Inbox,
   GripVertical,
   LayoutDashboard,
   ListTodo,
@@ -38,6 +39,7 @@ import {
   type SessionDragData,
 } from '@/lib/dock'
 import { useIsMobile } from '@/lib/useIsMobile'
+import { usePendingCount } from '@/stores/decisions'
 import { buildTree, moveInTree, type DragSource, type DropTarget } from '@/lib/sidebarTree'
 
 function ActivityIndicator({ activity }: { activity: ProjectActivity }) {
@@ -77,6 +79,7 @@ export function ProjectSidebar() {
   const counts = useTasksStore((s) => s.counts)
   const totalOpen = Object.values(counts).reduce((a, b) => a + b, 0)
   const mesaCount = useUiStore((s) => s.mesaSessions.length)
+  const pendingDecisions = usePendingCount()
   const mobile = useIsMobile()
   const onMesa = view.kind === 'mesa'
   const tree = useMemo(() => buildTree(projects, folders), [projects, folders])
@@ -164,6 +167,23 @@ export function ProjectSidebar() {
       </div>
 
       <div className="px-2 pb-3">
+        <button
+          type="button"
+          onClick={() => setView({ kind: 'decisions' })}
+          title="Tudo que espera você: aprovações, chaves e perguntas de todos os projetos"
+          className={cn(
+            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm',
+            view.kind === 'decisions' ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
+          )}
+        >
+          <Inbox className="size-4 text-muted-foreground" />
+          <span className="flex-1 text-left">Decisões</span>
+          {pendingDecisions > 0 && (
+            <span className="min-w-5 rounded-full bg-amber-500 px-1.5 text-center text-[11px] leading-4 font-semibold text-white tabular-nums">
+              {pendingDecisions}
+            </span>
+          )}
+        </button>
         <button
           type="button"
           onClick={() => setView({ kind: 'tasks', projectId: null })}

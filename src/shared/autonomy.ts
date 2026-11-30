@@ -248,7 +248,8 @@ export function autonomyInstructions(config: AutonomyConfig | undefined): string
     ...(config?.alwaysAsk ?? [])
       .filter((r) => r.trim())
       .map((r) => `- Peça aprovação também quando: ${r.trim()}`),
-    '- Ao concluir um pedido que envolveu trabalho (não uma simples pergunta), chame a ferramenta `report_status` do MCP `clawos`: `done` com o resumo do que foi entregue e conferido; `need_user` com uma pergunta objetiva quando depender de uma decisão do usuário; `blocked` quando algo impede de continuar.',
+    '- Quando uma decisão for realmente do usuário, pergunte com a ferramenta `ask_user` do MCP `clawos` (com opções prontas) e continue assim que a resposta chegar. Não encerre o turno com a pergunta em texto.',
+    '- Ao concluir um pedido que envolveu trabalho (não uma simples pergunta), chame a ferramenta `report_status` do MCP `clawos`: `done` com o resumo do que foi entregue e conferido; `blocked` quando algo impede de continuar; `need_user` só quando precisar que o usuário faça algo fora do Clawos.',
   ]
   return [lines.join('\n'), doneBlock(config)].filter(Boolean).join('\n\n')
 }

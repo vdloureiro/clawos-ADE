@@ -2,6 +2,7 @@
  * Contrato tipado de IPC entre main e renderer.
  * Todo canal novo é declarado aqui; preload e main só aceitam canais desta lista.
  */
+import type { Decision } from './chat'
 import type { ChatState } from './chat'
 import type { PermissionFile, PermissionRules, PermissionScope } from './permissions'
 import type { McpServerConfig, ProjectConfig } from './project'
@@ -228,6 +229,15 @@ export interface InvokeChannels {
     args: [sessionId: string, requestId: string, value: string | null, scope: SecretScope]
     result: void
   }
+  /** Resposta a uma pergunta do agente (`ask_user`); `null` = sem resposta. */
+  'session:answer': {
+    args: [sessionId: string, requestId: string, answer: string | null]
+    result: void
+  }
+  /** Tudo que espera o usuário, de todas as conversas ativas. */
+  'decisions:list': { args: []; result: Decision[] }
+  /** Marca como visto o aviso de estado de uma conversa (entrega ou bloqueio). */
+  'decisions:dismiss': { args: [sessionId: string]; result: void }
   'session:rename': { args: [sessionId: string, title: string]; result: void }
   /** Mensagens fixadas da conversa (a mais recente primeiro). */
   'pins:list': { args: [sessionId: string]; result: PinnedMessage[] }
@@ -274,6 +284,8 @@ export interface EventChannels {
   'session:event': { sessionId: string; event: SessionEvent }
   /** A lista de sessões de um projeto mudou (nova, título, status). */
   'sessions:changed': { projectId: string }
+  /** A caixa de decisões mudou (pedido novo, respondido ou conversa encerrada). */
+  'decisions:changed': Record<string, never>
   /** Tarefas de um projeto mudaram. */
   'tasks:changed': { projectId: string }
   /** Comando do menu da aplicação (atalhos de teclado). */
@@ -296,6 +308,7 @@ export const EVENT_CHANNELS: readonly EventChannel[] = [
   'session:focus',
   'app:command',
   'tasks:changed',
+  'decisions:changed',
   'terminal:data',
   'terminal:exit',
 ]

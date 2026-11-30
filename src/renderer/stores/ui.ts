@@ -5,7 +5,10 @@ import { create } from 'zustand'
  * a Mesa (conversas de vários projetos lado a lado).
  */
 export type MainView =
-  { kind: 'chat' } | { kind: 'tasks'; projectId: string | null } | { kind: 'mesa' }
+  | { kind: 'chat' }
+  | { kind: 'tasks'; projectId: string | null }
+  | { kind: 'mesa' }
+  | { kind: 'decisions' }
 
 const TASKS_PANEL_KEY = 'clawos.tasksPanelOpen'
 

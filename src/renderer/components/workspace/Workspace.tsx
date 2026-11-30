@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useActiveProject, useProjectsStore } from '@/stores/projects'
 import { TasksSidePanel } from '@/components/tasks/TasksSidePanel'
+import { DecisionsView } from '@/components/decisions/DecisionsView'
 import { TasksView } from '@/components/tasks/TasksView'
 import { useUiStore } from '@/stores/ui'
 import { DockWorkspace } from './DockWorkspace'
@@ -33,6 +34,8 @@ export function Workspace() {
       <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b px-3 [-webkit-app-region:drag]">
         {showingMesa ? (
           <MesaHeader />
+        ) : view.kind === 'decisions' ? (
+          <span className="text-sm font-medium">Decisões</span>
         ) : showingTasks ? (
           <span className="text-sm font-medium">Tarefas</span>
         ) : (
@@ -60,6 +63,11 @@ export function Workspace() {
           {view.kind === 'tasks' && (
             <div className="absolute inset-0 z-10 bg-background">
               <TasksView projectId={view.projectId} />
+            </div>
+          )}
+          {view.kind === 'decisions' && (
+            <div className="absolute inset-0 z-10 bg-background">
+              <DecisionsView />
             </div>
           )}
           {!project && showingChat && <Onboarding />}
