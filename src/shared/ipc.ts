@@ -66,6 +66,14 @@ export type AppCommand =
   | 'open-mesa'
   | `project-${number}`
 
+export interface CpanelStatus {
+  connected: boolean
+  host: string | null
+  user: string | null
+  /** Domínios da conta, quando a conexão foi testada agora. */
+  domains?: number
+}
+
 /** Canais request/response (renderer → main). */
 export interface InvokeChannels {
   'app:info': { args: []; result: AppInfo }
@@ -155,6 +163,14 @@ export interface InvokeChannels {
   }
   'mcp:sharedRemove': { args: [name: string]; result: void }
   'mcp:sharedTest': { args: [name: string]; result: McpTestResult }
+  /** Conexão global com o cPanel (HostGator). O token nunca volta para a interface. */
+  'cpanel:status': { args: []; result: CpanelStatus }
+  /** Testa e salva. `token` null mantém o token já guardado. */
+  'cpanel:connect': {
+    args: [host: string, user: string, token: string | null]
+    result: CpanelStatus
+  }
+  'cpanel:disconnect': { args: []; result: void }
   /** Testa um MCP ainda não salvo (assistente de projeto), com os tokens digitados. */
   'mcp:testConfig': {
     args: [server: McpServerConfig, secrets: Record<string, string>, cwd: string | null]

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+
+- **HostGator (cPanel) como conexão global**: em Configurações → HostGator (cPanel), conecte a conta uma vez (servidor, usuário e token de API) e os agentes de qualquer projeto passam a listar domínios, criar caixas de e-mail e redirecionamentos, criar subdomínios e criar ou alterar registros DNS. O token fica no cofre e não é entregue aos agentes. Senhas de e-mail são geradas pelo Clawos e vão direto para o cofre do projeto. Alterações de DNS guardam o valor anterior; apagar uma caixa de e-mail pede aprovação no chat; registros NS e SOA não são alterados.
+- **Hostinger** no catálogo de MCPs (servidor oficial): domínios, DNS, caixas de e-mail, hospedagem e VPS, com o token da API guardado no cofre.
+
 ## 0.10.0
 
 - **Campo seguro para chaves**: quando o agente precisa de uma chave, token ou senha, aparece um cartão no chat com um campo protegido. O valor vai direto para o cofre do Clawos (criptografado), só neste projeto ou em todos; ele não entra na conversa nem no histórico, e o agente fica sabendo só o nome da variável. O agente grava a chave no `.env` do projeto sem ver o valor, e o arquivo entra no `.gitignore` sozinho.

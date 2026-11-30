@@ -1,10 +1,13 @@
 import { npxPrefixDir } from './mcp/npxPrefix'
+import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, Notification, safeStorage } from 'electron'
 import type { SessionInfo } from '@shared/types'
 import { globalMcps } from './agents/detect'
 import { ClawosMcpServer } from './clawos/ClawosMcpServer'
 import { CLAWOS_MCP_NAME, clawosTools, type SessionContextInfo } from './clawos/tools'
+import { CpanelClient, type CpanelCredentials } from './cpanel/CpanelClient'
+import { cpanelTools } from './cpanel/cpanelTools'
 import { getDb } from './db'
 import { LayoutRepo } from './layouts/LayoutRepo'
 import { broadcast } from './remote/bus'
@@ -58,6 +61,20 @@ function notify(session: SessionInfo, kind: 'finished' | 'permission', detail: s
   notification.show()
 }
 
+/** Nomes, no cofre global, da conexão com o cPanel (Configurações → HostGator). */
+export const CPANEL_SECRETS = {
+  host: 'CPANEL_HOST',
+  user: 'CPANEL_USER',
+  token: 'CPANEL_TOKEN',
+} as const
+
+export function cpanelCredentials(store: SharedMcpStore): CpanelCredentials | null {
+  const host = store.secret(CPANEL_SECRETS.host)
+  const user = store.secret(CPANEL_SECRETS.user)
+  const token = store.secret(CPANEL_SECRETS.token)
+  return host && user && token ? { host, user, token } : null
+}
+
 let services: Services | null = null
 
 export function initServices(): Services {
@@ -89,17 +106,37 @@ export function initServices(): Services {
         branch: summary.branch,
       },
       mcps: [...Object.keys(mcps), CLAWOS_MCP_NAME],
-      variaveis: { projeto: secrets.names(project.id), global: sharedMcps.secretNames() },
+      variaveis: {
+        projeto: secrets.names(project.id),
+        // Credenciais de conexão do próprio Clawos não entram na lista.
+        global: sharedMcps.secretNames().filter((name) => !/^CPANEL_/.test(name)),
+      },
       tarefasAbertas: tasks.openCounts()[project.id] ?? 0,
     }
   }
   // `sessions` é criado logo abaixo; as ferramentas só rodam depois, com uma conversa aberta.
-  const clawosMcp = new ClawosMcpServer(
-    clawosTools({
-      info: sessionInfo,
-      requestSecret: (id, request) => sessions.requestSecret(id, request),
-      writeEnvFile: (id, file, variables) => sessions.writeEnvFile(id, file, variables),
-    }),
+  const baseTools = clawosTools({
+    info: sessionInfo,
+    requestSecret: (id, request) => sessions.requestSecret(id, request),
+    writeEnvFile: (id, file, variables) => sessions.writeEnvFile(id, file, variables),
+  })
+  const hostingTools = cpanelTools({
+    client: () => {
+      const credentials = cpanelCredentials(sharedMcps)
+      return credentials ? new CpanelClient(credentials) : null
+    },
+    storeSecret: (id, name, value) => sessions.storeProjectSecret(id, name, value),
+    approve: (id, title) => sessions.requestApproval(id, title),
+    // Estado anterior de cada alteração de DNS, uma linha por alteração, para desfazer.
+    history: (entry) =>
+      appendFileSync(
+        join(app.getPath('userData'), 'cpanel-historico.jsonl'),
+        `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
+      ),
+  })
+  // As ferramentas de cPanel só aparecem para os agentes depois de a conta ser conectada.
+  const clawosMcp = new ClawosMcpServer(() =>
+    cpanelCredentials(sharedMcps) ? [...baseTools, ...hostingTools] : baseTools,
   )
 
   const sessions = new SessionManager({

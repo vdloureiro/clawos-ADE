@@ -35,6 +35,8 @@ import {
 import { listDirs } from '../projects/fileViewer'
 import { installSkill } from '../skills/installSkill'
 import { getServices, sendToAll } from '../services'
+import { CPANEL_SECRETS, cpanelCredentials } from '../services'
+import { CpanelClient } from '../cpanel/CpanelClient'
 import { taskPrompt } from '../tasks/TaskRepo'
 import { killTerminal, openTerminal, resizeTerminal, writeTerminal } from '../terminals/terminals'
 
@@ -355,6 +357,39 @@ export function registerIpcHandlers(): void {
   handle('session:prompt', (id, text, attachments) => sessions.prompt(id, text, attachments))
   handle('session:cancel', (id) => sessions.cancel(id))
   handle('session:setConfig', (id, configId, value) => sessions.setConfig(id, configId, value))
+  // cPanel (HostGator) ------------------------------------------------------
+  const cpanelStatus = () => {
+    const host = sharedMcps.secret(CPANEL_SECRETS.host)
+    const user = sharedMcps.secret(CPANEL_SECRETS.user)
+    return { connected: cpanelCredentials(sharedMcps) !== null, host, user }
+  }
+  handle('cpanel:status', () => cpanelStatus())
+  handle('cpanel:connect', async (host, user, token) => {
+    const credentials = {
+      host: host.trim(),
+      user: user.trim(),
+      token: token?.trim() || sharedMcps.secret(CPANEL_SECRETS.token) || '',
+    }
+    if (!credentials.host || !credentials.user || !credentials.token)
+      throw new Error('Informe o servidor, o usuário e o token de API do cPanel.')
+    // Só salva depois de uma chamada de leitura dar certo.
+    const domains = await new CpanelClient(credentials).call<{
+      main_domain: string
+      addon_domains: string[]
+      parked_domains: string[]
+    }>('DomainInfo', 'list_domains')
+    sharedMcps.setSecret(CPANEL_SECRETS.host, credentials.host)
+    sharedMcps.setSecret(CPANEL_SECRETS.user, credentials.user)
+    sharedMcps.setSecret(CPANEL_SECRETS.token, credentials.token)
+    return {
+      ...cpanelStatus(),
+      domains: 1 + domains.addon_domains.length + domains.parked_domains.length,
+    }
+  })
+  handle('cpanel:disconnect', () => {
+    for (const name of Object.values(CPANEL_SECRETS)) sharedMcps.deleteSecret(name)
+  })
+
   handle('session:secret', (id, requestId, value, scope) =>
     sessions.provideSecret(id, requestId, value, scope),
   )

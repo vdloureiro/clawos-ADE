@@ -103,6 +103,15 @@ Não existe MCP oficial, então é um conector próprio do Clawos.
 - Senhas de e-mail criadas vão direto para o cofre (mesmo mecanismo da fase 1), não para o chat.
 - Fora do alcance: registrar domínio novo e cobrança, que não passam pelo cPanel.
 
+### Estado (2026-11-30)
+
+- **Hostinger:** entrada no catálogo de MCPs (servidor oficial `hostinger-api-mcp`, token no cofre). Não testada com uma conta real: falta um token da API.
+- **cPanel:** conexão global em Configurações → HostGator (cPanel), em [CpanelSettings.tsx](../src/renderer/components/settings/CpanelSettings.tsx). Ferramentas em [cpanelTools.ts](../src/main/cpanel/cpanelTools.ts), oferecidas a toda conversa depois de conectar: domínios, e-mails (listar, criar, trocar senha, apagar, redirecionar), subdomínios, DNS (listar, criar/alterar, remover) e `cpanel_read` para qualquer consulta.
+- Decisão: as ferramentas de cPanel ficam dentro do MCP interno do Clawos, em vez de um servidor separado. Assim o token nunca chega ao agente e as aprovações usam o cartão do chat.
+- Verificado contra uma conta real, só com leituras (domínios, caixas de e-mail, zona DNS e redirecionamentos). Criação, alteração e exclusão estão cobertas por testes com um cPanel simulado; nenhuma escrita foi feita na conta real.
+- Alterações de DNS ficam registradas em `cpanel-historico.jsonl`, na pasta de dados do Clawos, com o valor anterior.
+- Pendente: ler a caixa de e-mail para códigos de confirmação (item opcional) e o cartão de aprovação conferido numa conversa real.
+
 ### Regras de segurança (valem para os dois)
 
 - Criar subdomínio, e-mail e registro DNS novo: automático.

@@ -63,6 +63,10 @@ export interface SessionManagerDeps {
 }
 
 const NEW_TITLE = 'Nova conversa'
+/** Credenciais de conexões globais do Clawos (cPanel): nunca saem para o projeto. */
+const RESERVED_SECRET = /^CPANEL_/
+/** Id da opção "Permitir" nas aprovações pedidas pelo Clawos. */
+const APPROVE = 'allow'
 
 /**
  * Dono das sessões: cria, compila a configuração do projeto, mantém o estado do chat
@@ -173,7 +177,53 @@ export class SessionManager {
   }
 
   respondPermission(id: string, requestId: string, optionId: string | null): void {
+    // Aprovações pedidas pelo próprio Clawos (ex.: apagar uma caixa de e-mail).
+    const approval = this.pendingApprovals.get(requestId)
+    if (approval) {
+      this.pendingApprovals.delete(requestId)
+      if (this.live.has(id)) {
+        this.handleEvent(id, { type: 'permission_resolved', requestId, optionId })
+        this.handleEvent(id, { type: 'status_change', status: 'working' })
+      }
+      approval.resolve(optionId === APPROVE)
+      return
+    }
     this.requireAgent(id).respondPermission(requestId, optionId)
+  }
+
+  private readonly pendingApprovals = new Map<
+    string,
+    { sessionId: string; resolve: (approved: boolean) => void }
+  >()
+
+  /**
+   * Pede aprovação ao usuário para uma ação sem volta feita por uma ferramenta do Clawos.
+   * Usa o mesmo cartão "Permitir?" das permissões do agente.
+   */
+  requestApproval(id: string, title: string): Promise<boolean> {
+    const live = this.live.get(id)
+    if (!live) throw new Error('A sessão não está ativa.')
+    const requestId = randomUUID()
+    return new Promise((resolve) => {
+      this.pendingApprovals.set(requestId, { sessionId: id, resolve })
+      this.handleEvent(id, {
+        type: 'permission_request',
+        requestId,
+        toolCallId: '',
+        title,
+        options: [
+          { id: APPROVE, name: 'Permitir', kind: 'allow_once' },
+          { id: 'deny', name: 'Negar', kind: 'reject_once' },
+        ],
+      })
+      this.handleEvent(id, { type: 'status_change', status: 'awaiting_permission' })
+      this.deps.notify(live.chat.info, 'permission', title)
+    })
+  }
+
+  /** Guarda um valor no cofre do projeto da conversa (ferramentas do Clawos). */
+  storeProjectSecret(id: string, name: string, value: string): void {
+    this.deps.secrets.set(this.deps.repo.get(id).summary.projectId, name, value)
   }
 
   rename(id: string, title: string): void {
@@ -345,6 +395,13 @@ export class SessionManager {
 
   /** Conversa fechando: quem esperava uma chave recebe "cancelado". */
   private cancelSecrets(id: string): void {
+    for (const [requestId, approval] of this.pendingApprovals) {
+      if (approval.sessionId !== id) continue
+      this.pendingApprovals.delete(requestId)
+      if (this.live.has(id))
+        this.handleEvent(id, { type: 'permission_resolved', requestId, optionId: null })
+      approval.resolve(false)
+    }
     for (const [requestId, pending] of this.pendingSecrets) {
       if (pending.sessionId !== id) continue
       this.pendingSecrets.delete(requestId)
@@ -360,6 +417,11 @@ export class SessionManager {
     const values: Record<string, string> = {}
     const missing: string[] = []
     for (const [envName, secretName] of Object.entries(variables)) {
+      // Credenciais das conexões do próprio Clawos não vão para arquivos do projeto.
+      if (RESERVED_SECRET.test(secretName))
+        throw new Error(
+          `${secretName} é uma credencial de conexão do Clawos e não pode ser gravada em arquivo. Use as ferramentas cpanel_*.`,
+        )
       const value = this.secretFor(summary.projectId, secretName)
       if (value === null) missing.push(secretName)
       else values[envName] = value

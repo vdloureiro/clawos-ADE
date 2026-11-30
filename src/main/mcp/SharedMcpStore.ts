@@ -65,6 +65,10 @@ export class SharedMcpStore {
       .run(name, this.cipher.encrypt(value), Date.now())
   }
 
+  deleteSecret(name: string): void {
+    this.db.prepare('DELETE FROM shared_secrets WHERE name = ?').run(name)
+  }
+
   secret(name: string): string | null {
     const row = this.db.prepare('SELECT value FROM shared_secrets WHERE name = ?').get(name) as
       { value: Buffer } | undefined

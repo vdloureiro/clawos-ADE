@@ -67,6 +67,28 @@ const viaOAuth = (url: string): McpServerConfig => ({
 
 const EXTRA: CatalogEntry[] = [
   {
+    id: 'hostinger',
+    name: 'Hostinger',
+    auth: 'token',
+    description:
+      'Domínios, DNS, caixas de e-mail, hospedagem e VPS da Hostinger (servidor oficial). Criar subdomínio, apontar DNS e abrir e-mails sem sair da conversa.',
+    docsUrl: 'https://github.com/hostinger/api-mcp-server',
+    fields: [
+      {
+        key: 'token',
+        label: 'Token da API',
+        secret: true,
+        help: 'Em hpanel.hostinger.com → Perfil → API → Gerar token.',
+      },
+    ],
+    secretName: () => 'hostinger_token',
+    build: () => ({
+      command: 'npx',
+      args: ['-y', 'hostinger-api-mcp@latest'],
+      env: { HOSTINGER_API_TOKEN: secretRef('hostinger_token') },
+    }),
+  },
+  {
     id: 'meta-ads',
     name: 'Meta Ads',
     auth: 'claude',
