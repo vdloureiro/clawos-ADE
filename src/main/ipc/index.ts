@@ -395,6 +395,19 @@ export function registerIpcHandlers(): void {
   )
   handle('org:maestro', () => org.maestro())
   handle('org:manager', (projectId) => org.manager(projectId))
+  handle('org:state', () => org.state())
+  handle('org:pause', (projectId, paused) => {
+    org.pause(projectId, paused)
+    return org.state()
+  })
+  handle('org:stop', (projectId) => {
+    org.stop(projectId)
+    return org.state()
+  })
+  handle('org:resumeLimit', () => {
+    org.resumeLimit()
+    return org.state()
+  })
   handle('decisions:list', () => sessions.decisions())
   handle('decisions:dismiss', (id) => sessions.dismissReport(id))
   handle('session:secret', (id, requestId, value, scope) =>

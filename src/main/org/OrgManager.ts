@@ -9,6 +9,7 @@ import {
   reportMessage,
   type OrgAgent,
   type OrgOverview,
+  type OrgState,
 } from '@shared/org'
 import type { Project, SessionSummary } from '@shared/types'
 import type { ProjectManager } from '../projects/ProjectManager'
@@ -21,7 +22,15 @@ export interface OrgDeps {
   repo: SessionRepo
   /** Pasta de dados do app (a sala do maestro fica dentro dela). */
   dataDir: string
+  /** Avisa as telas que as pausas mudaram. */
+  changed?: () => void
+  /** Relógio e agendador (trocados nos testes). */
+  now?: () => number
+  schedule?: (fn: () => void, ms: number) => { cancel: () => void }
 }
+
+const RESUME =
+  'Mensagem automática do Clawos: o trabalho foi retomado. Continue de onde parou; se já tinha terminado, apenas confirme com report_status.'
 
 /**
  * O organograma do Clawos: um maestro acima de todos os projetos, um gerente por projeto
@@ -30,6 +39,173 @@ export interface OrgDeps {
  */
 export class OrgManager {
   constructor(private readonly deps: OrgDeps) {}
+
+  // -------------------------------------------------------------------------
+  // Pausas, limite da assinatura e teto do time
+
+  private pausedAll = false
+  private readonly pausedProjects = new Set<string>()
+  private limitUntil: number | null = null
+  private limitTimer: { cancel: () => void } | null = null
+  /** Sessões interrompidas no meio de um turno (pausa ou limite): recebem "continue". */
+  private readonly interrupted = new Set<string>()
+  /** Funções aprovadas no plano em andamento de cada projeto (em minúsculas). */
+  private readonly approvedTeam = new Map<string, Set<string>>()
+  /** Funções chamadas sem plano, por projeto (uma é livre). */
+  private readonly unplanned = new Map<string, Set<string>>()
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  state(): OrgState {
+    return {
+      pausedAll: this.pausedAll,
+      pausedProjects: [...this.pausedProjects],
+      limitUntil: this.limitUntil,
+    }
+  }
+
+  /** A fila desta sessão está segurada? Vale só para o organograma (não para conversas avulsas). */
+  held(sessionId: string): boolean {
+    let summary: SessionSummary
+    try {
+      summary = this.deps.repo.get(sessionId).summary
+    } catch {
+      return false
+    }
+    if (!summary.role) return false
+    if (this.limitUntil !== null && this.now() < this.limitUntil) return true
+    // O maestro continua atendendo: é por ele que o usuário manda retomar.
+    if (summary.role === 'maestro') return false
+    return this.pausedAll || this.pausedProjects.has(summary.projectId)
+  }
+
+  private roleSessions(projectId: string | null): SessionSummary[] {
+    const projects = projectId ? [projectId] : this.deps.projects.list().map((p) => p.id)
+    return projects.flatMap((id) =>
+      this.deps.repo
+        .list(id)
+        .map((s) => s.summary)
+        .filter((s) => s.role === 'manager' || s.role === 'agent'),
+    )
+  }
+
+  /** Interrompe quem está no meio de um turno e lembra de mandar continuar depois. */
+  private interrupt(sessions: SessionSummary[]): void {
+    for (const session of sessions) {
+      const { status, live } = this.deps.sessions.statusOf(session.id)
+      if (!live || status !== 'working') continue
+      this.interrupted.add(session.id)
+      void this.deps.sessions.cancel(session.id).catch(() => {})
+    }
+  }
+
+  private resume(sessions: SessionSummary[]): void {
+    for (const session of sessions) {
+      if (!this.interrupted.delete(session.id)) continue
+      this.deps.sessions.enqueue(session.id, RESUME)
+    }
+    this.deps.sessions.flushInboxes()
+  }
+
+  /** Pausa ou retoma um projeto (ou tudo, com `null`). Pausar para os turnos em curso. */
+  pause(projectId: string | null, paused: boolean): void {
+    if (projectId) {
+      if (paused) this.pausedProjects.add(projectId)
+      else this.pausedProjects.delete(projectId)
+    } else {
+      this.pausedAll = paused
+      if (!paused) this.pausedProjects.clear()
+    }
+    const scope = this.roleSessions(projectId)
+    if (paused) this.interrupt(scope)
+    else this.resume(scope)
+    this.deps.changed?.()
+  }
+
+  /** Encerra o trabalho em curso de um projeto: para os agentes e esvazia as filas. */
+  stop(projectId: string): void {
+    for (const session of this.roleSessions(projectId)) {
+      const { status, live } = this.deps.sessions.statusOf(session.id)
+      this.deps.sessions.clearInbox(session.id)
+      this.interrupted.delete(session.id)
+      if (live && status === 'working') void this.deps.sessions.cancel(session.id).catch(() => {})
+    }
+    this.pausedProjects.delete(projectId)
+    this.approvedTeam.delete(projectId)
+    this.unplanned.delete(projectId)
+    this.deps.changed?.()
+  }
+
+  /**
+   * Um agente bateu no limite da assinatura: segura as filas de todo o time até `until` e
+   * retoma sozinho. Chamadas repetidas só estendem a espera.
+   */
+  limitHit(sessionId: string, until: number): void {
+    try {
+      if (this.deps.repo.get(sessionId).summary.role) this.interrupted.add(sessionId)
+    } catch {
+      // Sessão apagada no meio do caminho: só registra a espera.
+    }
+    if (this.limitUntil !== null && until <= this.limitUntil) return
+    this.limitUntil = until
+    this.limitTimer?.cancel()
+    const schedule =
+      this.deps.schedule ??
+      ((fn, ms) => {
+        const timer = setTimeout(fn, ms)
+        return { cancel: () => clearTimeout(timer) }
+      })
+    this.limitTimer = schedule(() => this.resumeLimit(), Math.max(0, until - this.now()))
+    this.deps.changed?.()
+  }
+
+  /** Fim da espera do limite (na hora marcada, ou antes, a pedido do usuário). */
+  resumeLimit(): void {
+    this.limitTimer?.cancel()
+    this.limitTimer = null
+    if (this.limitUntil === null) return
+    this.limitUntil = null
+    // Quem está em projeto pausado continua esperando a retomada do projeto.
+    this.resume(this.roleSessions(null).filter((s) => !this.held(s.id)))
+    this.deps.changed?.()
+  }
+
+  /** O plano de um pedido foi aprovado com estas funções: é o time que o gerente pode chamar. */
+  approveTeam(projectId: string, roles: string[]): void {
+    this.approvedTeam.set(projectId, new Set(roles.map((r) => r.trim().toLowerCase())))
+    this.unplanned.delete(projectId)
+  }
+
+  /**
+   * A função cabe no time aprovado? Sem plano, o gerente pode chamar um agente; com
+   * plano, só as funções dele. Fora disso, é o usuário quem libera.
+   */
+  teamAllows(projectId: string, roleName: string): boolean {
+    const role = roleName.trim().toLowerCase()
+    const approved = this.approvedTeam.get(projectId)
+    if (approved) return approved.has(role)
+    const used = this.unplanned.get(projectId) ?? new Set<string>()
+    if (used.has(role) || used.size === 0) {
+      this.unplanned.set(projectId, used.add(role))
+      return true
+    }
+    return false
+  }
+
+  /** O usuário liberou uma função a mais no time em andamento. */
+  extendTeam(projectId: string, roleName: string): void {
+    const role = roleName.trim().toLowerCase()
+    const approved = this.approvedTeam.get(projectId)
+    if (approved) approved.add(role)
+    else this.unplanned.set(projectId, (this.unplanned.get(projectId) ?? new Set()).add(role))
+  }
+
+  /** Quantas funções o time em andamento do projeto tem. */
+  teamSize(projectId: string): number {
+    return (this.approvedTeam.get(projectId) ?? this.unplanned.get(projectId))?.size ?? 0
+  }
 
   /** A sessão do maestro (criada na primeira vez). */
   async maestro(): Promise<SessionSummary> {
@@ -167,6 +343,11 @@ export class OrgManager {
       return 'internal'
     }
     if (summary.role === 'manager') {
+      // Pedido fechado: o próximo começa com o time em branco.
+      if (report.status === 'done') {
+        this.approvedTeam.delete(summary.projectId)
+        this.unplanned.delete(summary.projectId)
+      }
       const maestro = this.deps.repo.findByRole(MAESTRO_PROJECT, 'maestro')
       if (maestro) {
         const project = this.deps.projects.get(summary.projectId)

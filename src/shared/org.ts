@@ -32,6 +32,16 @@ export interface OrgOverview {
   projects: OrgProject[]
 }
 
+/** Pausas em vigor no organograma. */
+export interface OrgState {
+  /** Tudo pausado pelo usuário. */
+  pausedAll: boolean
+  /** Projetos pausados pelo usuário. */
+  pausedProjects: string[]
+  /** Limite da assinatura atingido: o time retoma sozinho neste instante (ms), ou null. */
+  limitUntil: number | null
+}
+
 /** O agente está fazendo algo agora (ou esperando alguém)? */
 export const isBusy = (agent: OrgAgent): boolean =>
   agent.live && (agent.status === 'working' || agent.status === 'awaiting_permission')
@@ -65,6 +75,7 @@ export function maestroBrief(): string {
     '2. Entregue ao Gerente do projeto com `delegate`, passando o pedido completo e claro, com tudo que o usuário disse. Pedido que envolve mais de um projeto: um `delegate` por projeto.',
     '3. Responda ao usuário em uma ou duas linhas dizendo para quem entregou. Não espere o trabalho terminar: você precisa ficar livre para o próximo pedido.',
     'Mensagens que começam com "Relato" vêm dos Gerentes, não do usuário. Ao receber uma, conte ao usuário em poucas linhas o que foi entregue ou o que travou. Se o relato pede uma decisão do usuário, repasse a pergunta.',
+    'Se o usuário pedir para parar ou pausar o trabalho de um projeto, use `stop_project` ou `pause_project`.',
     'Perguntas sobre andamento ("como está X?"): responda a partir do `org_overview`. Para cobrar ou complementar um pedido em andamento, use `message_agent`.',
   ].join('\n')
 }
@@ -76,6 +87,8 @@ export function managerBrief(projectName: string): string {
     '- Pedido pequeno (uma mudança simples, uma consulta, um ajuste): faça você mesmo, do começo ao fim.',
     '- Pedido maior: monte um plano curto (o que será feito e por qual função) e chame `propose_plan`. Só distribua depois da aprovação; se vierem ajustes, refaça o plano.',
     '- Distribua com `assign`, uma tarefa por agente de função, com tudo que ele precisa saber (ele não vê esta conversa). Use nomes de função curtos e estáveis, como Front-end, Back-end, Banco de dados, Testes, Revisor, Conteúdo. Veja com `team` quem já existe e reaproveite: cada função é um agente fixo, com a memória do que já fez.',
+    '- O time de um pedido é o do plano aprovado: chamar uma função fora dele pede uma nova aprovação ao usuário. Sem plano, você pode chamar um agente; mais que isso, proponha o plano.',
+    '- Duas tarefas que mexem nos mesmos arquivos não vão para agentes diferentes ao mesmo tempo: dê uma depois da outra.',
     '- `assign` não espera: depois de distribuir, encerre o turno. Os relatos dos agentes chegam como mensagens que começam com "Relato".',
     'Ao receber um relato: confira o que foi entregue. Se falta algo, peça ao mesmo agente com `assign`. Quando o pedido inteiro estiver cumprido (e a definição de pronto do projeto, se houver), chame `report_status` com `done` e um resumo do que foi entregue: isso avisa o Maestro e o usuário.',
     'Se algo impede de seguir, chame `report_status` com `blocked`. Se a decisão é do usuário, pergunte com `ask_user`.',

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRight, Crown, Loader2, UserRound, Users } from 'lucide-react'
+import { ArrowUpRight, Crown, Loader2, Pause, Play, Square, UserRound, Users } from 'lucide-react'
 import type { Project, SessionSummary } from '@shared/types'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { Button } from '@/components/ui/button'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { cleanIpcError, openInDock, openManager } from '@/lib/dock'
 import { cn } from '@/lib/utils'
+import { clockTime, useOrgStore, useProjectPaused } from '@/stores/org'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
@@ -100,13 +101,33 @@ function TeamBoard() {
   const all = withTeam.flatMap((t) => t.agents)
   const working = all.filter((a) => a.live && a.status === 'working').length
   const waiting = all.filter((a) => a.live && a.status === 'awaiting_permission').length
+  const org = useOrgStore((s) => s.state)
+  const pause = useOrgStore((s) => s.pause)
 
   return (
     <aside className="hidden w-[340px] shrink-0 flex-col border-l bg-sidebar/60 lg:flex">
       <header className="shrink-0 border-b px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-medium">
-          <Users className="size-4 text-muted-foreground" /> Equipe
+          <Users className="size-4 text-muted-foreground" />
+          <span className="flex-1">Equipe</span>
+          {withTeam.length > 0 && (
+            <Button
+              size="sm"
+              variant={org.pausedAll ? 'secondary' : 'ghost'}
+              className="h-6 gap-1 px-2 text-[11px]"
+              title={
+                org.pausedAll
+                  ? 'Retomar todos os projetos'
+                  : 'Pausar todos os agentes (o maestro continua atendendo)'
+              }
+              onClick={() => void pause(null, !org.pausedAll)}
+            >
+              {org.pausedAll ? <Play className="size-3" /> : <Pause className="size-3" />}
+              {org.pausedAll ? 'Retomar tudo' : 'Pausar tudo'}
+            </Button>
+          )}
         </div>
+        <LimitNotice />
         <div className="mt-2 grid grid-cols-3 gap-2 text-center">
           <Stat
             value={working}
@@ -166,12 +187,74 @@ function Stat({ value, label, tone }: { value: number; label: string; tone?: str
   )
 }
 
-function ProjectTeam({ project, agents }: { project: Project; agents: SessionSummary[] }) {
+/** Aviso de que o time está parado esperando o limite da assinatura renovar. */
+export function LimitNotice() {
+  const limitUntil = useOrgStore((s) => s.state.limitUntil)
+  const resumeLimit = useOrgStore((s) => s.resumeLimit)
+  if (limitUntil === null) return null
   return (
-    <section className="overflow-hidden rounded-lg border bg-card">
-      <header className="flex items-center gap-2 border-b px-3 py-1.5">
+    <div className="mt-2 flex items-center gap-2 rounded-md border border-[#f26b3a]/50 bg-[#f26b3a]/10 px-2.5 py-1.5 text-xs">
+      <span className="min-w-0 flex-1">
+        Limite da assinatura atingido. O time retoma sozinho por volta das{' '}
+        <b>{clockTime(limitUntil)}</b>.
+      </span>
+      <button
+        type="button"
+        className="shrink-0 underline underline-offset-2 hover:no-underline"
+        onClick={() => void resumeLimit()}
+      >
+        Retomar agora
+      </button>
+    </div>
+  )
+}
+
+function ProjectTeam({ project, agents }: { project: Project; agents: SessionSummary[] }) {
+  const paused = useProjectPaused(project.id)
+  const pausedAll = useOrgStore((s) => s.state.pausedAll)
+  const pause = useOrgStore((s) => s.pause)
+  const stop = useOrgStore((s) => s.stop)
+  const iconButton =
+    'rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40'
+  return (
+    <section className={cn('overflow-hidden rounded-lg border bg-card', paused && 'opacity-80')}>
+      <header className="flex items-center gap-1 border-b py-1.5 pr-1.5 pl-3">
         <span className="size-2.5 shrink-0 rounded-full" style={{ background: project.color }} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{project.name}</span>
+        <span className="ml-1 min-w-0 flex-1 truncate text-sm font-medium">{project.name}</span>
+        {paused && (
+          <span className="shrink-0 rounded-full border px-1.5 text-[10px] leading-4 text-muted-foreground">
+            pausado
+          </span>
+        )}
+        <button
+          type="button"
+          className={iconButton}
+          // Com a pausa geral ligada, a retomada é pelo "Retomar tudo".
+          disabled={pausedAll}
+          title={
+            paused
+              ? 'Retomar o projeto (os agentes continuam de onde pararam)'
+              : 'Pausar o projeto: interrompe os agentes e segura as filas'
+          }
+          onClick={() => void pause(project.id, !paused)}
+        >
+          {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+        </button>
+        <button
+          type="button"
+          className={iconButton}
+          title="Encerrar o trabalho em andamento: para os agentes e descarta o que estava na fila"
+          onClick={() => {
+            if (
+              confirm(
+                `Encerrar o trabalho em andamento de "${project.name}"? Os agentes param e o que estava na fila é descartado. O que já foi feito continua.`,
+              )
+            )
+              void stop(project.id)
+          }}
+        >
+          <Square className="size-3.5" />
+        </button>
         <Button
           size="sm"
           variant="ghost"

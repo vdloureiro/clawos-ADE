@@ -27,6 +27,7 @@ import {
   continuationPrompt,
   type AutonomyConfig,
 } from '@shared/autonomy'
+import { detectLimit } from '@shared/limits'
 import { ENV_NAME, writeEnvFile } from '../clawos/envFile'
 import {
   CLAWOS_MCP_NAME,
@@ -99,6 +100,10 @@ export interface SessionManagerDeps {
    * `internal` quando o relato não deve ir para a caixa de decisões do usuário.
    */
   onReport?: (sessionId: string, report: StatusReport) => 'internal' | 'user'
+  /** A sessão está segurada (projeto pausado ou limite da assinatura)? Fila não anda. */
+  heldBack?: (sessionId: string) => boolean
+  /** Um agente bateu no limite da assinatura; `until` é quando dá para retomar. */
+  onLimit?: (sessionId: string, until: number) => void
   /** Instruções do papel da sessão no organograma (maestro, gerente, agente). */
   roleInstructions?: (summary: SessionSummary) => string | undefined
   /** MCP interno do Clawos (ferramentas do app para o agente), um token por sessão. */
@@ -236,11 +241,37 @@ export class SessionManager {
       else this.restart(id)
       return
     }
-    if (live.chat.status === 'ready' && live.agent && !this.pendingPrompts.has(id)) {
+    if (
+      live.chat.status === 'ready' &&
+      live.agent &&
+      !this.pendingPrompts.has(id) &&
+      !this.deps.heldBack?.(id)
+    ) {
       this.prompt(id, text)
       return
     }
     this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments: [] }])
+  }
+
+  /** Entrega a próxima mensagem da fila, se a sessão está livre e não está segurada. */
+  private deliverNext(id: string): void {
+    const live = this.live.get(id)
+    if (!live?.agent || live.chat.status !== 'ready' || this.deps.heldBack?.(id)) return
+    const queue = this.inbox.get(id)
+    const next = queue?.shift()
+    if (queue?.length === 0) this.inbox.delete(id)
+    if (next !== undefined) this.prompt(id, next.text, next.attachments)
+  }
+
+  /** Retomada (fim da pausa ou do limite): anda com as filas de quem está livre. */
+  flushInboxes(): void {
+    for (const id of [...this.inbox.keys()]) this.deliverNext(id)
+  }
+
+  /** Esvazia a fila de uma sessão (pedido encerrado pelo usuário). */
+  clearInbox(id: string): void {
+    this.inbox.delete(id)
+    this.pendingPrompts.delete(id)
   }
 
   /** Estado resumido de uma sessão (para o organograma). */
@@ -688,10 +719,7 @@ export class SessionManager {
         this.prompt(id, pending.text, pending.attachments)
       } else if (event.status === 'ready') {
         // Livre: atende a próxima mensagem que outro agente deixou na fila.
-        const queue = this.inbox.get(id)
-        const next = queue?.shift()
-        if (queue?.length === 0) this.inbox.delete(id)
-        if (next !== undefined) this.prompt(id, next.text, next.attachments)
+        this.deliverNext(id)
       }
     }
     if (event.type === 'permission_request') {
@@ -709,6 +737,24 @@ export class SessionManager {
     }
     if (event.type === 'tool_call_start' && WORK_KINDS.has(event.toolCall.kind))
       live.turn.worked = true
+    // Limite da assinatura: vem como erro ou como uma resposta curta do agente.
+    if (event.type === 'error' || event.type === 'turn_end') {
+      const last = live.chat.items.at(-1)
+      const text =
+        event.type === 'error' ? event.message : last?.kind === 'assistant' ? last.text : ''
+      const until = text ? detectLimit(text, Date.now()) : null
+      if (until !== null) {
+        this.deps.onLimit?.(id, until)
+        const time = new Date(until).toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+        this.handleEvent(id, {
+          type: 'notice',
+          text: `Limite da assinatura atingido. O Clawos segura o time e retoma sozinho por volta das ${time}.`,
+        })
+      }
+    }
     const continuing = event.type === 'turn_end' && this.continueIfUnfinished(id, live, event)
     if (event.type === 'turn_end' && event.stopReason !== 'cancelled' && !continuing) {
       const last = live.chat.items.findLast((i) => i.kind === 'assistant')

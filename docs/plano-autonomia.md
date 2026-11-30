@@ -230,9 +230,19 @@ O workspace deixa de ser "projetos com vários chats" e passa a ser uma empresa:
 - Pixel art desenhada no código ([sprites.tsx](../src/renderer/components/office/sprites.tsx)): cada personagem e móvel é uma grade de pixels; não há imagens externas. Cada agente tem sempre a mesma aparência.
 - Sala do maestro e uma sala por projeto com equipe. Cada agente na sua mesa, com a plaquinha da função e o estado: trabalhando (digita, tela acesa), livre, esperando você (balão piscando), chegando, com erro, parado (dormindo). Gerentes usam coroa. Projetos sem equipe aparecem como "salas vazias"; clicar chama o gerente.
 - Clicar num agente abre o chat dele ao lado, para ver o que está fazendo e pedir algo. Painel de controle no canto com as contagens.
+- Canvas livre, sem barras de rolagem: arrastar move, a roda do mouse ou a pinça do trackpad aproximam em torno do cursor, rolar com dois dedos move. Botões de zoom e "Enquadrar" no canto.
 - Verificado no app com agentes reais em estados diferentes (trabalhando, livre, esperando, parado) e com a abertura do chat pelo clique.
 - Visual na identidade do Clawos: fundo do tema (preto ou branco) pontilhado como um canvas, traço na cor do texto e o laranja da marca como único destaque (maestro, gerentes, quem está trabalhando ou esperando você). Conferido nos temas claro e escuro.
 - Diferenças em relação à imagem de referência: a vista é de frente, não isométrica, e os agentes ficam nas mesas (não andam pelo escritório).
+
+**Estado da etapa 5d (2026-11-30)**
+
+- **Teto do time:** o plano aprovado passa a listar as funções; é esse o time que o gerente pode chamar. Uma função fora do plano pede sua aprovação em Decisões. Sem plano, o gerente chama um agente por conta própria; o segundo já pede aprovação. Concluído o pedido, o time zera.
+- **Pausar e retomar:** por projeto ou tudo de uma vez, pela tela do maestro (ou pedindo ao maestro). Pausar interrompe quem está no meio de um turno e segura as filas; retomar manda continuar de onde parou. O maestro não é pausado.
+- **Encerrar o trabalho de um projeto:** para os agentes e descarta o que estava na fila. O que já foi feito continua.
+- **Limite da assinatura:** quando um agente recebe o aviso de limite, o Clawos segura as filas de todo o time e retoma sozinho no horário citado na mensagem (ou em 15 minutos, se não houver). Há um "Retomar agora". Regras em [limits.ts](../src/shared/limits.ts).
+- Verificado com o Claude: pausa, retomada e encerramento com um gerente trabalhando de verdade. O teto do time e o limite da assinatura estão cobertos por testes; o limite não foi provocado ao vivo, então o reconhecimento da mensagem real do Claude e do Codex ainda precisa ser confirmado no uso.
+- **Não feito:** pasta isolada automática quando dois agentes mexem no mesmo código. Juntar o trabalho de volta sozinho é arriscado demais para automatizar agora; o gerente é instruído a dar essas tarefas uma depois da outra, e o aviso de edição simultânea continua existindo.
 
 **Limites que continuam valendo**
 

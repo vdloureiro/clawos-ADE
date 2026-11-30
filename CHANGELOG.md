@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0
+
+- **Pausar, retomar e encerrar**: na tela do maestro, cada projeto ganhou botões de pausar (interrompe os agentes e segura as filas; ao retomar, continuam de onde pararam) e de encerrar o trabalho em andamento. "Pausar tudo" vale para todos os projetos. Também dá para pedir ao maestro.
+- **Time do tamanho do plano**: o plano aprovado lista os agentes que serão usados. Se o gerente quiser chamar um agente a mais, você decide em Decisões.
+- **Limite da assinatura**: quando um agente bate no limite, o Clawos segura o time e retoma sozinho no horário de renovação, com a opção de retomar antes.
+- **Escritório como canvas livre**: arraste para mover, use a roda do mouse ou a pinça do trackpad para aproximar e afastar. Sem barras de rolagem; botões de zoom e "Enquadrar" no canto.
+- **Barras de rolagem discretas**: finas, no tom do tema e visíveis só com o mouse sobre a área, no app inteiro. Corrige a barra branca que aparecia no tema escuro.
+
 ## 0.15.0
 
 - **Escritório virtual**: a Mesa deu lugar a um escritório em pixel art (item "Escritório" na barra lateral, ou ⌘⇧M). A sala do maestro e uma sala por projeto, com o gerente e os agentes de função nas suas mesas. Cada um mostra a função e o estado: trabalhando, livre, esperando você, chegando ou parado. Clicar num agente abre o chat dele ao lado, para ver o que está fazendo e pedir algo direto. Um painel no canto conta agentes e projetos em atividade. O visual segue o tema do app (preto ou branco, pontilhado como um canvas), com o laranja da marca destacando quem lidera e quem está em atividade.

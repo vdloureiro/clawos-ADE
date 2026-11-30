@@ -20,6 +20,7 @@ import { useAgentsStore } from '@/stores/agents'
 import { useActiveProject, useProjectsStore } from '@/stores/projects'
 import { subscribeToSessionEvents, useSessionsStore } from '@/stores/sessions'
 import { subscribeToDecisions } from '@/stores/decisions'
+import { subscribeToOrg } from '@/stores/org'
 import { subscribeToTaskEvents } from '@/stores/tasks'
 import { useThemeStore } from '@/stores/theme'
 import { useUiStore } from '@/stores/ui'
@@ -93,10 +94,12 @@ export function App() {
     const offCommand = window.clawos.on('app:command', ({ command }) => runCommand(command))
     const offTasks = subscribeToTaskEvents()
     const offDecisions = subscribeToDecisions()
+    const offOrg = subscribeToOrg()
     return () => {
       window.removeEventListener('focus', onFocus)
       offTasks()
       offDecisions()
+      offOrg()
       offSessions()
       offFocus()
       offCommand()

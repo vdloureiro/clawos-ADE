@@ -20,6 +20,11 @@ function setup() {
   projects.update(loja.id, { name: 'Loja' })
   projects.update(blog.id, { name: 'Blog' })
   const sent: { to: string; text: string }[] = []
+  const working = new Set<string>()
+  const cancelled: string[] = []
+  const cleared: string[] = []
+  const flushes: number[] = []
+  const clock = { now: 1_000_000, timers: [] as { at: number; fn: () => void }[] }
   let n = 0
   // Sessões de mentira: criam a linha no banco e registram o que foi entregue.
   const sessions = {
@@ -34,19 +39,49 @@ function setup() {
       return Promise.resolve(repo.get(id).summary)
     },
     enqueue: (id: string, text: string) => void sent.push({ to: id, text }),
-    statusOf: () => ({ status: 'ready' as const, live: true, report: null }),
+    statusOf: (id: string) => ({
+      status: working.has(id) ? ('working' as const) : ('ready' as const),
+      live: true,
+      report: null,
+    }),
+    cancel: (id: string) => {
+      cancelled.push(id)
+      working.delete(id)
+      return Promise.resolve()
+    },
+    clearInbox: (id: string) => void cleared.push(id),
+    flushInboxes: () => void flushes.push(1),
   } as unknown as SessionManager
   const org = new OrgManager({
     projects,
     sessions,
     repo,
     dataDir: mkdtempSync(join(tmpdir(), 'clawos-data-')),
+    now: () => clock.now,
+    schedule: (fn, ms) => {
+      const timer = { at: clock.now + ms, fn }
+      clock.timers.push(timer)
+      return { cancel: () => void clock.timers.splice(clock.timers.indexOf(timer), 1) }
+    },
   })
   const name = (sessionId: string) => {
     const { summary } = repo.get(sessionId)
     return `${projects.get(summary.projectId).name}/${summary.roleName}`
   }
-  return { org, projects, repo, sent, name, loja, blog }
+  return {
+    org,
+    projects,
+    repo,
+    sent,
+    name,
+    loja,
+    blog,
+    working,
+    cancelled,
+    cleared,
+    flushes,
+    clock,
+  }
 }
 
 describe('OrgManager', () => {
@@ -117,6 +152,140 @@ describe('OrgManager', () => {
   })
 })
 
+describe('pausas e limites', () => {
+  it('pausar um projeto interrompe quem trabalha e segura só a fila dele', async () => {
+    const { org, sent, loja, blog, working, cancelled, flushes } = setup()
+    const lojaMgr = await org.manager(loja.id)
+    const blogMgr = await org.manager(blog.id)
+    const maestro = await org.maestro()
+    working.add(lojaMgr.id)
+
+    org.pause(loja.id, true)
+    expect(cancelled).toEqual([lojaMgr.id])
+    expect(org.held(lojaMgr.id)).toBe(true)
+    expect(org.held(blogMgr.id)).toBe(false)
+    // O maestro nunca fica segurado por pausa: é por ele que se manda retomar.
+    expect(org.held(maestro.id)).toBe(false)
+    expect(org.state()).toEqual({ pausedAll: false, pausedProjects: [loja.id], limitUntil: null })
+
+    sent.length = 0
+    org.pause(loja.id, false)
+    expect(org.held(lojaMgr.id)).toBe(false)
+    // Quem foi interrompido no meio recebe o "continue"; as filas voltam a andar.
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ to: lojaMgr.id })
+    expect(sent[0]!.text).toContain('Continue de onde parou')
+    expect(flushes).toHaveLength(1)
+  })
+
+  it('pausar tudo vale para todos os projetos; encerrar para e esvazia as filas', async () => {
+    const { org, loja, blog, working, cancelled, cleared, sent } = setup()
+    const lojaMgr = await org.manager(loja.id)
+    const blogMgr = await org.manager(blog.id)
+    await org.assign(lojaMgr.id, 'Front-end', 'x')
+    const front = sent.at(-1)!.to
+    org.pause(null, true)
+    expect([lojaMgr.id, blogMgr.id, front].map((id) => org.held(id))).toEqual([true, true, true])
+    org.pause(null, false)
+    expect(org.held(blogMgr.id)).toBe(false)
+
+    working.add(front)
+    sent.length = 0
+    org.stop(loja.id)
+    expect(cancelled).toContain(front)
+    expect(cleared.sort()).toEqual([front, lojaMgr.id].sort())
+    // Encerrar não manda ninguém continuar.
+    expect(sent).toEqual([])
+  })
+
+  it('limite da assinatura segura todo o time, inclusive o maestro, e retoma na hora marcada', async () => {
+    const { org, loja, sent, flushes, clock } = setup()
+    const maestro = await org.maestro()
+    const mgr = await org.manager(loja.id)
+    const until = clock.now + 30 * 60_000
+
+    org.limitHit(mgr.id, until)
+    expect(org.state().limitUntil).toBe(until)
+    expect(org.held(mgr.id)).toBe(true)
+    expect(org.held(maestro.id)).toBe(true)
+    // Um segundo aviso com horário anterior não encurta a espera.
+    org.limitHit(mgr.id, until - 60_000)
+    expect(clock.timers).toHaveLength(1)
+
+    sent.length = 0
+    clock.now = until
+    clock.timers[0]!.fn()
+    expect(org.state().limitUntil).toBeNull()
+    expect(org.held(mgr.id)).toBe(false)
+    expect(sent.map((m) => m.to)).toEqual([mgr.id])
+    expect(flushes.length).toBeGreaterThan(0)
+  })
+
+  it('retomar o limite antes da hora funciona e conversas avulsas nunca são seguradas', async () => {
+    const { org, repo, loja, clock } = setup()
+    const mgr = await org.manager(loja.id)
+    repo.create({ id: 'avulsa', projectId: loja.id, agentId: 'claude', title: 'Conversa' })
+    org.limitHit(mgr.id, clock.now + 60_000)
+    org.pause(null, true)
+    expect(org.held('avulsa')).toBe(false)
+    org.resumeLimit()
+    expect(org.state().limitUntil).toBeNull()
+    // O projeto continua pausado pelo usuário.
+    expect(org.held(mgr.id)).toBe(true)
+  })
+})
+
+describe('teto do time', () => {
+  it('sem plano, um agente é livre; o segundo precisa de aprovação', () => {
+    const { org, loja } = setup()
+    expect(org.teamAllows(loja.id, 'Front-end')).toBe(true)
+    expect(org.teamAllows(loja.id, 'front-end')).toBe(true)
+    expect(org.teamAllows(loja.id, 'Back-end')).toBe(false)
+    org.extendTeam(loja.id, 'Back-end')
+    expect(org.teamAllows(loja.id, 'Back-end')).toBe(true)
+    expect(org.teamSize(loja.id)).toBe(2)
+  })
+
+  it('com plano aprovado, só as funções dele; o pedido concluído zera o time', async () => {
+    const { org, loja } = setup()
+    const mgr = await org.manager(loja.id)
+    org.approveTeam(loja.id, ['Front-end', 'Testes'])
+    expect(org.teamAllows(loja.id, 'testes')).toBe(true)
+    expect(org.teamAllows(loja.id, 'Revisor')).toBe(false)
+    org.report(mgr.id, { status: 'done', summary: 'feito' })
+    expect(org.teamSize(loja.id)).toBe(0)
+    expect(org.teamAllows(loja.id, 'Revisor')).toBe(true)
+  })
+
+  it('assign fora do time pergunta ao usuário e respeita a resposta', async () => {
+    const { org, loja, sent } = setup()
+    const mgr = await org.manager(loja.id)
+    let answer: string | null = 'Não acrescentar'
+    const asked: string[] = []
+    const tools = orgTools({
+      org,
+      caller: () => ({ role: 'manager', projectId: loja.id }),
+      askUser: (_id, q) => {
+        asked.push(q.question)
+        return Promise.resolve(answer)
+      },
+    })
+    const assign = tools.manager.find((t) => t.name === 'assign')!
+    const run = (role: string) =>
+      Promise.resolve(assign.run({ role, task: 'x' }, { sessionId: mgr.id }))
+    org.approveTeam(loja.id, ['Front-end'])
+    expect(await run('Front-end')).toMatch(/Tarefa entregue/)
+    expect(asked).toEqual([])
+    sent.length = 0
+    expect(await run('Revisor')).toMatch(/não liberou/)
+    expect(asked).toEqual(['Acrescentar o agente de Revisor ao time?'])
+    expect(sent).toEqual([])
+    answer = 'Permitir'
+    expect(await run('Revisor')).toMatch(/Tarefa entregue/)
+    expect(sent).toHaveLength(1)
+  })
+})
+
 describe('ferramentas do organograma', () => {
   it('propose_plan devolve aprovação, recusa ou os ajustes pedidos', async () => {
     const { org, loja } = setup()
@@ -132,12 +301,18 @@ describe('ferramentas do organograma', () => {
     })
     const propose = tools.manager.find((t) => t.name === 'propose_plan')!
     const run = () =>
-      propose.run({ request: 'Cupom', plan: '1. Front\n2. Back' }, { sessionId: 'm' })
+      propose.run(
+        { request: 'Cupom', plan: '1. Front\n2. Back', roles: ['Front-end', 'Back-end'] },
+        { sessionId: 'm' },
+      )
     expect(await run()).toMatch(/Plano aprovado/)
+    // O cartão mostra o plano e o tamanho do time que está sendo aprovado.
     expect(asked[0]).toMatchObject({
-      context: '1. Front\n2. Back',
+      context: '1. Front\n2. Back\n\nTime: Front-end, Back-end (2 agentes).',
       options: ['Aprovar o plano', 'Não fazer'],
     })
+    expect(org.teamAllows(loja.id, 'back-end')).toBe(true)
+    expect(org.teamAllows(loja.id, 'Revisor')).toBe(false)
     answer = 'Não fazer'
     expect(await run()).toMatch(/decidiu não fazer/)
     answer = 'Sem o back-end por enquanto'

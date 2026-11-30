@@ -3,6 +3,7 @@
  * Todo canal novo é declarado aqui; preload e main só aceitam canais desta lista.
  */
 import type { Decision } from './chat'
+import type { OrgState } from './org'
 import type { ChatState } from './chat'
 import type { PermissionFile, PermissionRules, PermissionScope } from './permissions'
 import type { McpServerConfig, ProjectConfig } from './project'
@@ -238,6 +239,14 @@ export interface InvokeChannels {
   'org:maestro': { args: []; result: SessionSummary }
   /** O gerente de um projeto (criado na primeira vez). */
   'org:manager': { args: [projectId: string]; result: SessionSummary }
+  /** Pausas em vigor (por projeto, geral e limite da assinatura). */
+  'org:state': { args: []; result: OrgState }
+  /** Pausa ou retoma um projeto (`null` = tudo). */
+  'org:pause': { args: [projectId: string | null, paused: boolean]; result: OrgState }
+  /** Encerra o trabalho em andamento de um projeto. */
+  'org:stop': { args: [projectId: string]; result: OrgState }
+  /** Retoma agora, sem esperar o horário do limite da assinatura. */
+  'org:resumeLimit': { args: []; result: OrgState }
   /** Tudo que espera o usuário, de todas as conversas ativas. */
   'decisions:list': { args: []; result: Decision[] }
   /** Marca como visto o aviso de estado de uma conversa (entrega ou bloqueio). */
@@ -288,6 +297,8 @@ export interface EventChannels {
   'session:event': { sessionId: string; event: SessionEvent }
   /** A lista de sessões de um projeto mudou (nova, título, status). */
   'sessions:changed': { projectId: string }
+  /** As pausas do organograma mudaram. */
+  'org:changed': Record<string, never>
   /** A caixa de decisões mudou (pedido novo, respondido ou conversa encerrada). */
   'decisions:changed': Record<string, never>
   /** Tarefas de um projeto mudaram. */
@@ -313,6 +324,7 @@ export const EVENT_CHANNELS: readonly EventChannel[] = [
   'app:command',
   'tasks:changed',
   'decisions:changed',
+  'org:changed',
   'terminal:data',
   'terminal:exit',
 ]

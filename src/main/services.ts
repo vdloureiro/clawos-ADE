@@ -149,6 +149,13 @@ export function initServices(): Services {
       delegate: (project, request) => org.delegate(project, request),
       assign: (sessionId, role, task) => org.assign(sessionId, role, task),
       message: (project, role, text) => org.message(project, role, text),
+      approveTeam: (projectId, roles) => org.approveTeam(projectId, roles),
+      teamAllows: (projectId, role) => org.teamAllows(projectId, role),
+      extendTeam: (projectId, role) => org.extendTeam(projectId, role),
+      teamSize: (projectId) => org.teamSize(projectId),
+      pause: (projectId, paused) => org.pause(projectId, paused),
+      stop: (projectId) => org.stop(projectId),
+      findProject: (ref) => org.findProject(ref),
     },
     caller: (id) => {
       const { summary } = sessionRepo.get(id)
@@ -175,6 +182,8 @@ export function initServices(): Services {
     repo: sessionRepo,
     clawosMcp,
     onReport: (id, report) => org.report(id, report),
+    heldBack: (id) => org.held(id),
+    onLimit: (id, until) => org.limitHit(id, until),
     roleInstructions: (summary) => org.brief(summary),
     generatedRoot: join(app.getPath('userData'), 'generated'),
     npxPrefix: npxPrefixDir(),
@@ -190,6 +199,7 @@ export function initServices(): Services {
     sessions,
     repo: sessionRepo,
     dataDir: app.getPath('userData'),
+    changed: () => sendToAll('org:changed', {}),
   })
   services = {
     org,

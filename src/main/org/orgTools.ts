@@ -5,7 +5,21 @@ import type { ClawosTool } from '../clawos/tools'
 import type { OrgManager } from './OrgManager'
 
 export interface OrgToolDeps {
-  org: Pick<OrgManager, 'overview' | 'team' | 'delegate' | 'assign' | 'message'>
+  org: Pick<
+    OrgManager,
+    | 'overview'
+    | 'team'
+    | 'delegate'
+    | 'assign'
+    | 'message'
+    | 'approveTeam'
+    | 'teamAllows'
+    | 'extendTeam'
+    | 'teamSize'
+    | 'pause'
+    | 'stop'
+    | 'findProject'
+  >
   /** Papel e projeto da sessão que está chamando. */
   caller: (sessionId: string) => { role: SessionRole | null; projectId: string }
   /** Pergunta ao usuário pela caixa de decisões (aprovação do plano). */
@@ -84,6 +98,36 @@ export function orgTools(deps: OrgToolDeps): { maestro: ClawosTool[]; manager: C
     },
   ]
 
+  maestro.push(
+    {
+      name: 'pause_project',
+      description:
+        'Pausa ou retoma o trabalho de um projeto. Pausar interrompe os agentes e segura as filas; retomar manda continuar de onde pararam.',
+      input: {
+        project: z.string().describe('Nome do projeto'),
+        paused: z.boolean().describe('true para pausar, false para retomar'),
+      },
+      run: (args) => {
+        const project = deps.org.findProject(args['project'] as string)
+        deps.org.pause(project.id, args['paused'] as boolean)
+        return args['paused']
+          ? `Projeto "${project.name}" pausado.`
+          : `Projeto "${project.name}" retomado.`
+      },
+    },
+    {
+      name: 'stop_project',
+      description:
+        'Encerra o trabalho em andamento de um projeto: para os agentes e descarta o que estava na fila. Use quando o usuário desistir de um pedido.',
+      input: { project: z.string().describe('Nome do projeto') },
+      run: (args) => {
+        const project = deps.org.findProject(args['project'] as string)
+        deps.org.stop(project.id)
+        return `Trabalho do projeto "${project.name}" encerrado. Os agentes pararam e as filas foram esvaziadas.`
+      },
+    },
+  )
+
   const manager: ClawosTool[] = [
     {
       name: 'team',
@@ -107,15 +151,26 @@ export function orgTools(deps: OrgToolDeps): { maestro: ClawosTool[]; manager: C
         plan: z
           .string()
           .describe('O plano: o que será feito, por qual função, em que ordem. Curto e concreto.'),
+        roles: z
+          .array(z.string())
+          .describe(
+            'As funções (agentes) que o plano usa, ex.: ["Front-end", "Testes"]. É o time que será aprovado.',
+          ),
       },
       run: async (args, caller) => {
+        const roles = (args['roles'] as string[] | undefined) ?? []
         const answer = await deps.askUser(caller.sessionId, {
           question: `Aprovar o plano? ${args['request'] as string}`,
-          context: args['plan'] as string,
+          context:
+            `${args['plan'] as string}\n\nTime: ${roles.length > 0 ? roles.join(', ') : 'só o gerente'}` +
+            ` (${roles.length} agente${roles.length === 1 ? '' : 's'}).`,
           options: [APPROVE, 'Não fazer'],
         })
         if (answer === null) return 'O usuário não respondeu (a conversa foi encerrada).'
-        if (answer === APPROVE) return 'Plano aprovado. Distribua as tarefas com `assign`.'
+        if (answer === APPROVE) {
+          deps.org.approveTeam(deps.caller(caller.sessionId).projectId, roles)
+          return 'Plano aprovado. Distribua as tarefas com `assign`, só para as funções do plano.'
+        }
         if (answer === 'Não fazer')
           return 'O usuário decidiu não fazer. Não distribua nada; avise com `report_status` (blocked) que o pedido foi cancelado pelo usuário.'
         return `O usuário pediu ajustes no plano: ${answer}\nRefaça o plano e chame propose_plan de novo.`
@@ -135,8 +190,23 @@ export function orgTools(deps: OrgToolDeps): { maestro: ClawosTool[]; manager: C
             'A tarefa completa: o que fazer, onde, e como saber que terminou (o agente não vê esta conversa)',
           ),
       },
-      run: (args, caller) =>
-        deps.org.assign(caller.sessionId, args['role'] as string, args['task'] as string),
+      run: async (args, caller) => {
+        const role = args['role'] as string
+        const { projectId } = deps.caller(caller.sessionId)
+        // Trava contra descontrole: função fora do time aprovado precisa do usuário.
+        if (!deps.org.teamAllows(projectId, role)) {
+          const size = deps.org.teamSize(projectId)
+          const answer = await deps.askUser(caller.sessionId, {
+            question: `Acrescentar o agente de ${role} ao time?`,
+            context: `O gerente quer chamar uma função além do time em andamento (${size} agente${size === 1 ? '' : 's'}). Cada agente a mais consome o limite da sua assinatura.`,
+            options: ['Permitir', 'Não acrescentar'],
+          })
+          if (answer !== 'Permitir')
+            return `O usuário não liberou o agente de ${role}. Siga com o time atual ou proponha um novo plano com propose_plan.`
+          deps.org.extendTeam(projectId, role)
+        }
+        return deps.org.assign(caller.sessionId, role, args['task'] as string)
+      },
     },
   ]
 

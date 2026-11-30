@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Loader2, X } from 'lucide-react'
 import type { Project, SessionSummary } from '@shared/types'
 import { MAESTRO_PROJECT } from '@shared/org'
@@ -6,6 +6,7 @@ import { ChatPanel } from '@/components/chat/ChatPanel'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { cleanIpcError, openInDock, openManager } from '@/lib/dock'
 import { cn } from '@/lib/utils'
+import { clockTime, useOrgStore } from '@/stores/org'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useUiStore } from '@/stores/ui'
@@ -70,6 +71,7 @@ export function OfficeView() {
   const [selected, setSelected] = useState<Selection>(null)
   const [error, setError] = useState<string | null>(null)
   const frame = useFrame()
+  const org = useOrgStore((s) => s.state)
 
   const maestro = (summaries[MAESTRO_PROJECT] ?? []).find((s) => s.role === 'maestro')
   const rooms = useMemo(
@@ -106,79 +108,87 @@ export function OfficeView() {
 
   return (
     <div className="flex h-full min-h-0">
-      <div className="clawos-office relative min-w-0 flex-1 overflow-auto">
-        <div className="flex min-h-full flex-wrap content-start items-start gap-x-8 gap-y-10 p-8 pb-44">
-          <Room title="Sala do Maestro" maestro>
-            <Station
-              name="Maestro"
-              mood={moodOf(maestro)}
-              seed={maestro?.id ?? 'maestro'}
-              frame={frame}
-              big
-              selected={selected?.projectId === MAESTRO_PROJECT}
-              onClick={() => void openMaestro()}
+      <PanZoomCanvas
+        fitKey={projects.length + Object.keys(summaries).length}
+        overlay={
+          <>
+            {error && (
+              <div
+                className="office-plate absolute top-3 left-1/2 -translate-x-1/2 normal-case"
+                data-mood="error"
+              >
+                {error}
+              </div>
+            )}
+            <ControlPanel
+              active={active}
+              waiting={waiting}
+              agents={everyone.length}
+              projects={staffed.length}
             />
-            <Decor rows={PLANT} />
-          </Room>
+          </>
+        }
+      >
+        <Room title="Sala do Maestro" maestro>
+          <Station
+            name="Maestro"
+            mood={moodOf(maestro)}
+            seed={maestro?.id ?? 'maestro'}
+            frame={frame}
+            big
+            selected={selected?.projectId === MAESTRO_PROJECT}
+            onClick={() => void openMaestro()}
+          />
+          <Decor rows={PLANT} />
+        </Room>
 
-          {staffed.map(({ project, agents }) => (
-            <Room key={project.id} title={project.name} color={project.color} count={agents.length}>
-              {agents.map((agent) => (
-                <Station
-                  key={agent.id}
-                  name={agent.roleName ?? agent.title}
-                  mood={moodOf(agent)}
-                  seed={agent.id}
-                  frame={frame}
-                  manager={agent.role === 'manager'}
-                  selected={selected?.sessionId === agent.id}
-                  onClick={() => setSelected({ sessionId: agent.id, projectId: project.id })}
-                />
-              ))}
-              {/* Sala cheia não leva enfeite: ele quebraria a fileira de mesas. */}
-              {agents.length <= 2 && <Decor rows={agents.length % 2 === 0 ? PLANT : COOLER} />}
-            </Room>
-          ))}
-
-          {vacant.length > 0 && (
-            <div className="w-full">
-              <div className="mb-2 text-[10px] font-bold tracking-widest text-[var(--office-dim)] uppercase">
-                Salas vazias — clique para chamar o gerente
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {vacant.map(({ project }) => (
-                  <button
-                    key={project.id}
-                    type="button"
-                    onClick={() => void openManager(project.id)}
-                    className="office-plate hover:brightness-150"
-                    title={`Chamar o gerente de ${project.name}`}
-                  >
-                    <span className="size-2" style={{ background: project.color }} />
-                    {project.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {error && (
-          <div
-            className="office-plate absolute top-3 left-1/2 -translate-x-1/2 normal-case"
-            data-mood="error"
+        {staffed.map(({ project, agents }) => (
+          <Room
+            key={project.id}
+            title={project.name}
+            color={project.color}
+            count={agents.length}
+            paused={org.pausedAll || org.pausedProjects.includes(project.id)}
           >
-            {error}
+            {agents.map((agent) => (
+              <Station
+                key={agent.id}
+                name={agent.roleName ?? agent.title}
+                mood={moodOf(agent)}
+                seed={agent.id}
+                frame={frame}
+                manager={agent.role === 'manager'}
+                selected={selected?.sessionId === agent.id}
+                onClick={() => setSelected({ sessionId: agent.id, projectId: project.id })}
+              />
+            ))}
+            {/* Sala cheia não leva enfeite: ele quebraria a fileira de mesas. */}
+            {agents.length <= 2 && <Decor rows={agents.length % 2 === 0 ? PLANT : COOLER} />}
+          </Room>
+        ))}
+
+        {vacant.length > 0 && (
+          <div className="w-full">
+            <div className="mb-2 text-[10px] font-bold tracking-widest text-[var(--office-dim)] uppercase">
+              Salas vazias — clique para chamar o gerente
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {vacant.map(({ project }) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() => void openManager(project.id)}
+                  className="office-plate hover:brightness-150"
+                  title={`Chamar o gerente de ${project.name}`}
+                >
+                  <span className="size-2" style={{ background: project.color }} />
+                  {project.name}
+                </button>
+              ))}
+            </div>
           </div>
         )}
-
-        <ControlPanel
-          active={active}
-          waiting={waiting}
-          agents={everyone.length}
-          projects={staffed.length}
-        />
-      </div>
+      </PanZoomCanvas>
 
       {selected && (
         <AgentChat
@@ -187,6 +197,202 @@ export function OfficeView() {
           onClose={() => setSelected(null)}
         />
       )}
+    </div>
+  )
+}
+
+const MIN_ZOOM = 0.35
+const MAX_ZOOM = 2.5
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
+
+/** Roda de mouse (passos fixos) em vez de trackpad (rolagem contínua, que move o canvas). */
+function isMouseWheel(e: WheelEvent): boolean {
+  const raw = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0
+  return e.deltaMode === 1 || (e.deltaX === 0 && Math.abs(raw) >= 120 && raw % 120 === 0)
+}
+
+/**
+ * Canvas livre do escritório: arrastar move, a roda do mouse e a pinça do trackpad
+ * aproximam em torno do cursor, e rolar com dois dedos move. Sem barras de rolagem.
+ * `fitKey` muda quando o conteúdo muda; enquanto o usuário não mexeu, o escritório fica
+ * enquadrado sozinho. `overlay` fica fixo por cima (painel de controle, avisos).
+ */
+function PanZoomCanvas({
+  fitKey,
+  overlay,
+  children,
+}: {
+  fitKey: number
+  overlay: React.ReactNode
+  children: React.ReactNode
+}) {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const worldRef = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState({ x: 0, y: 0, z: 1 })
+  const [dragging, setDragging] = useState(false)
+  const touched = useRef(false)
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const suppressClick = useRef(false)
+
+  // Largura em que as salas quebram de linha: a da área visível na hora de enquadrar.
+  const [wrap, setWrap] = useState(1200)
+  const [fitTick, setFitTick] = useState(0)
+
+  /** Reorganiza as salas na largura disponível e volta ao enquadramento inicial. */
+  const fit = useCallback(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    touched.current = false
+    setWrap(Math.max(560, viewport.clientWidth - 32))
+    setFitTick((t) => t + 1)
+  }, [])
+
+  // Enquadra ao abrir, ao pedir e quando salas ou agentes mudam (se o usuário não mexeu).
+  // Só reduz o zoom se uma sala sozinha for mais larga que a tela; a altura rola livre.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const world = worldRef.current
+    if (!viewport || !world || touched.current) return
+    const z = clampZoom(Math.min(1, (viewport.clientWidth - 32) / world.offsetWidth))
+    setView({ z, x: Math.max(16, (viewport.clientWidth - world.offsetWidth * z) / 2), y: 16 })
+  }, [fitTick, fitKey, wrap])
+
+  // Primeira medida, com a área já no tamanho real.
+  useLayoutEffect(() => fit(), [fit])
+
+  const zoomAround = useCallback((factor: number, px?: number, py?: number) => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    touched.current = true
+    const cx = px ?? viewport.clientWidth / 2
+    const cy = py ?? viewport.clientHeight / 2
+    setView((v) => {
+      const z = clampZoom(v.z * factor)
+      const ratio = z / v.z
+      // Mantém sob o cursor o mesmo ponto do escritório.
+      return { z, x: cx - (cx - v.x) * ratio, y: cy - (cy - v.y) * ratio }
+    })
+  }, [])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    // Listener nativo e não passivo: precisa impedir a rolagem/zoom padrão da página.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const rect = viewport.getBoundingClientRect()
+      if (e.ctrlKey || e.metaKey || isMouseWheel(e)) {
+        const speed = e.ctrlKey ? 0.012 : 0.0018
+        zoomAround(Math.exp(-e.deltaY * speed), e.clientX - rect.left, e.clientY - rect.top)
+      } else {
+        touched.current = true
+        setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }))
+      }
+    }
+    viewport.addEventListener('wheel', onWheel, { passive: false })
+    return () => viewport.removeEventListener('wheel', onWheel)
+  }, [zoomAround])
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 && e.button !== 1) return
+    drag.current = { x: e.clientX, y: e.clientY, moved: false }
+  }
+  const onPointerMove = (e: React.PointerEvent) => {
+    const current = drag.current
+    if (!current) return
+    const dx = e.clientX - current.x
+    const dy = e.clientY - current.y
+    // Só vira arraste depois de alguns pixels: um clique num agente continua sendo clique.
+    if (!current.moved && Math.hypot(dx, dy) < 4) return
+    if (!current.moved) {
+      current.moved = true
+      touched.current = true
+      setDragging(true)
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
+    current.x = e.clientX
+    current.y = e.clientY
+    setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))
+  }
+  const onPointerUp = (e: React.PointerEvent) => {
+    const current = drag.current
+    drag.current = null
+    if (!current?.moved) return
+    setDragging(false)
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    // O clique que fecha um arraste não abre o agente que estava embaixo do cursor.
+    suppressClick.current = true
+    setTimeout(() => (suppressClick.current = false), 0)
+  }
+  const onClickCapture = (e: React.MouseEvent) => {
+    if (!suppressClick.current) return
+    e.stopPropagation()
+    e.preventDefault()
+  }
+  const plate = 'office-plate hover:brightness-125'
+
+  return (
+    <div
+      ref={viewportRef}
+      className={cn(
+        'clawos-office relative min-w-0 flex-1 touch-none overflow-hidden select-none',
+        dragging ? 'cursor-grabbing' : 'cursor-grab',
+      )}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onClickCapture={onClickCapture}
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) fit()
+      }}
+      // O pontilhado acompanha o movimento e o zoom, como o papel de um canvas.
+      style={{
+        backgroundPosition: `${view.x}px ${view.y}px, 0 0`,
+        backgroundSize: `${24 * view.z}px ${24 * view.z}px, auto`,
+      }}
+    >
+      <div
+        ref={worldRef}
+        className="absolute top-0 left-0 flex w-max origin-top-left flex-wrap content-start items-start gap-x-8 gap-y-10 p-8"
+        style={{
+          maxWidth: wrap,
+          transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})`,
+        }}
+      >
+        {children}
+      </div>
+
+      <div
+        className="absolute bottom-4 left-4 flex cursor-default items-center gap-1"
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <button type="button" className={plate} title="Afastar" onClick={() => zoomAround(0.8)}>
+          −
+        </button>
+        <button
+          type="button"
+          className={cn(plate, 'w-14 justify-center')}
+          title="Voltar a 100%"
+          onClick={() => zoomAround(1 / view.z)}
+        >
+          {Math.round(view.z * 100)}%
+        </button>
+        <button type="button" className={plate} title="Aproximar" onClick={() => zoomAround(1.25)}>
+          +
+        </button>
+        <button
+          type="button"
+          className={plate}
+          title="Enquadrar o escritório inteiro (ou duplo clique no fundo)"
+          onClick={fit}
+        >
+          Enquadrar
+        </button>
+      </div>
+      {overlay}
     </div>
   )
 }
@@ -207,12 +413,14 @@ function Room({
   color,
   count,
   maestro = false,
+  paused = false,
   children,
 }: {
   title: string
   color?: string
   count?: number
   maestro?: boolean
+  paused?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -225,6 +433,7 @@ function Room({
         <span className="size-2" style={{ background: color ?? 'var(--office-orange)' }} />
         {title}
         {count !== undefined && <span className="text-[var(--office-dim)]">{count}</span>}
+        {paused && <span className="text-[var(--office-orange)]">· pausado</span>}
       </div>
       <div className="flex flex-wrap items-end gap-x-9 gap-y-10">{children}</div>
     </section>
@@ -286,7 +495,7 @@ function Station({
       type="button"
       onClick={onClick}
       data-selected={selected}
-      className="office-station flex cursor-pointer flex-col items-center"
+      className="office-station flex cursor-pointer flex-col items-center select-none"
       aria-label={`${name}: ${info.label}. Abrir o chat deste agente.`}
       title={`${name} — ${info.label}`}
     >
@@ -363,11 +572,25 @@ function ControlPanel({
   agents: number
   projects: number
 }) {
-  const state = waiting > 0 ? 'Aguardando você' : active > 0 ? 'Operando' : 'Em espera'
+  const org = useOrgStore((s) => s.state)
+  const resumeLimit = useOrgStore((s) => s.resumeLimit)
+  const state =
+    org.limitUntil !== null
+      ? `Limite · ${clockTime(org.limitUntil)}`
+      : org.pausedAll
+        ? 'Pausado'
+        : waiting > 0
+          ? 'Aguardando você'
+          : active > 0
+            ? 'Operando'
+            : 'Em espera'
   const row = 'flex items-baseline justify-between gap-6'
   return (
-    <div className="pointer-events-none sticky bottom-4 flex justify-end px-4">
-      <div className="office-room pointer-events-auto w-60 p-3 text-[11px] tracking-wider uppercase">
+    <div
+      className="absolute right-4 bottom-4 cursor-default"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="office-room w-60 p-3 text-[11px] tracking-wider uppercase">
         <div className="mb-2 border-b-2 border-[var(--office-line)] pb-1.5 font-bold">
           Painel de controle
         </div>
@@ -390,13 +613,24 @@ function ControlPanel({
           <span
             className={cn(
               'font-bold',
-              (waiting > 0 || active > 0) && 'text-[var(--office-orange)]',
-              waiting > 0 && 'office-blink',
+              (waiting > 0 || active > 0 || org.limitUntil !== null || org.pausedAll) &&
+                'text-[var(--office-orange)]',
+              waiting > 0 && org.limitUntil === null && 'office-blink',
             )}
           >
             {state}
           </span>
         </div>
+        {org.limitUntil !== null && (
+          <button
+            type="button"
+            className="office-plate mt-2 w-full justify-center hover:brightness-125"
+            title="O limite da assinatura foi atingido; o time retoma sozinho no horário indicado"
+            onClick={() => void resumeLimit()}
+          >
+            Retomar agora
+          </button>
+        )}
       </div>
     </div>
   )
