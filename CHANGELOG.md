@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1
+
+- **Histórico mais leve**: quando um agente lia uma imagem (uma captura de tela, por exemplo), o conteúdo dela era gravado como texto na saída da ferramenta, e o banco de conversas crescia centenas de megabytes. Agora a imagem fica de fora do registro (o agente continua vendo normalmente) e saídas enormes são cortadas, com o aviso de quanto ficou de fora.
+
 ## 0.17.0
 
 - **Pasta padrão dos projetos**: o Clawos passa a ter uma pasta própria para os projetos (`Documentos/Clawos`; no Mac, fora da sincronização do iCloud). Ela é criada na primeira abertura e pode ser trocada em Configurações → Pasta dos projetos.

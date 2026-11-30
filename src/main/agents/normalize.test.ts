@@ -1,6 +1,13 @@
 import type { SessionUpdate } from '@agentclientprotocol/sdk'
 import { describe, expect, it } from 'vitest'
-import { normalizeConfigOptions, normalizePermissionOptions, normalizeUpdate } from './normalize'
+import {
+  IMAGE_PLACEHOLDER,
+  MAX_OUTPUT_CHARS,
+  normalizeConfigOptions,
+  normalizePermissionOptions,
+  normalizeUpdate,
+  stringifyOutput,
+} from './normalize'
 
 // Payloads reduzidos a partir de uma sessão real com claude-agent-acp 0.88.0.
 describe('normalizeUpdate', () => {
@@ -270,5 +277,31 @@ describe('normalizeConfigOptions', () => {
         ],
       },
     ])
+  })
+})
+
+describe('stringifyOutput', () => {
+  it('tira imagens embutidas da saída e mantém o resto', () => {
+    const image = 'iVBORw0KGgo' + 'A'.repeat(50_000)
+    const raw = [
+      { type: 'text', text: 'Captura feita.' },
+      { type: 'image', source: { type: 'base64', data: image } },
+    ]
+    const text = stringifyOutput(raw)!
+    expect(text).toContain('Captura feita.')
+    expect(text).toContain(IMAGE_PLACEHOLDER)
+    expect(text).not.toContain('AAAAAAAAAA')
+    expect(text.length).toBeLessThan(400)
+    // Texto comum, mesmo longo, não é confundido com imagem.
+    const prose = 'Linha de log com palavras normais e espaços. '.repeat(200)
+    expect(stringifyOutput(prose)).toBe(prose)
+    expect(stringifyOutput(undefined)).toBeUndefined()
+  })
+
+  it('corta saídas enormes avisando quanto ficou de fora', () => {
+    const huge = 'linha de saída\n'.repeat(30_000)
+    const text = stringifyOutput(huge)!
+    expect(text.length).toBeLessThan(MAX_OUTPUT_CHARS + 100)
+    expect(text).toMatch(/saída cortada: mais \d+ caracteres\]$/)
   })
 })

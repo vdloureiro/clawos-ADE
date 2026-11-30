@@ -160,10 +160,26 @@ function normalizeLocations(locations: ToolCallLocation[] | null | undefined): s
   return (locations ?? []).map((l) => l.path)
 }
 
-function stringifyOutput(raw: unknown): string | undefined {
+/** Blocos longos em base64 (imagens que o agente leu): pesam megabytes e não são legíveis. */
+const BASE64_BLOB = /[A-Za-z0-9+/=]{2000,}/g
+export const IMAGE_PLACEHOLDER = '[imagem omitida do histórico]'
+/** Tamanho máximo, em caracteres, da saída de uma ferramenta guardada no chat. */
+export const MAX_OUTPUT_CHARS = 200_000
+
+/**
+ * Saída de uma ferramenta, como texto para o chat. Imagens embutidas (capturas de tela
+ * lidas pelo agente) saem: no chat elas apareceriam como uma sopa de letras, e guardá-las
+ * fazia o histórico crescer centenas de megabytes. O agente já recebeu a imagem; aqui é
+ * só o registro. Saídas enormes são cortadas, com o aviso de quanto ficou de fora.
+ */
+export function stringifyOutput(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined
-  if (typeof raw === 'string') return raw
-  return JSON.stringify(raw, null, 2)
+  const text = (typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2)).replace(
+    BASE64_BLOB,
+    IMAGE_PLACEHOLDER,
+  )
+  if (text.length <= MAX_OUTPUT_CHARS) return text
+  return `${text.slice(0, MAX_OUTPUT_CHARS)}\n… [saída cortada: mais ${text.length - MAX_OUTPUT_CHARS} caracteres]`
 }
 
 function isEmpty(value: unknown): boolean {
