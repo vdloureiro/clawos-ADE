@@ -172,7 +172,17 @@ export interface FileContent {
 }
 
 /** Linha da lista de conversas de um projeto. `live` = processo do agente rodando. */
+/**
+ * Papel de uma sessão no organograma: o `maestro` (um só, acima de todos os projetos), o
+ * `manager` (gerente, um por projeto) ou um `agent` de função dentro do projeto.
+ */
+export type SessionRole = 'maestro' | 'manager' | 'agent'
+
 export interface SessionSummary extends SessionInfo {
+  /** Papel no organograma; null = conversa avulsa (histórico anterior). */
+  role: SessionRole | null
+  /** Nome da função: "Gerente", "Front-end", "Revisor"… */
+  roleName: string | null
   mode: SessionMode
   /** Branch de origem da worktree (modo `worktree`). */
   baseBranch: string | null

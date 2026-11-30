@@ -11,7 +11,7 @@ import {
   type IWatermarkPanelProps,
 } from 'dockview-react'
 import 'dockview-react/dist/styles/dockview.css'
-import { FileText, ListTodo, Maximize2, Minimize2, Plus, X } from 'lucide-react'
+import { Crown, FileText, ListTodo, Maximize2, Minimize2, Plus, X } from 'lucide-react'
 import { AGENT_META } from '@shared/agents'
 import { AgentLogo } from '@/components/agents/AgentLogo'
 import { ChatPanel } from '@/components/chat/ChatPanel'
@@ -22,6 +22,7 @@ import {
   autoPruneEmptyGroups,
   closeSessionPanel,
   newSessionInDock,
+  openManager,
   pruneEmptyGroups,
   registerDock,
   sessionTitle,
@@ -162,12 +163,15 @@ function makeWatermark(projectId: string) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
         <span>Nenhum agente neste painel.</span>
+        <Button size="sm" onClick={() => void openManager(projectId)}>
+          <Crown /> Falar com o Gerente
+        </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="ghost"
           onClick={() => void newSessionInDock(projectId, { groupId: group?.id })}
         >
-          <Plus /> Agente
+          <Plus /> Conversa avulsa
         </Button>
       </div>
     )

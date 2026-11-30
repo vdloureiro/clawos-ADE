@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Folder, GitBranch, Loader2, RotateCcw, Square, Zap } from 'lucide-react'
+import { ArrowDownToLine, Folder, GitBranch, Loader2, RotateCcw, Square, Zap } from 'lucide-react'
 import { AGENT_META } from '@shared/agents'
 import type { PinnedMessage, SessionStatus } from '@shared/types'
 import { AgentIcon } from '@/components/agents/AgentIcon'
@@ -284,6 +284,7 @@ export function ChatPanel({
         <ChatInput
           // Com erro ou encerrada dá para escrever: enviar religa o agente.
           disabled={status === 'starting'}
+          queueWhileWorking={Boolean(summary?.role)}
           unavailable={status === 'error' || status === 'closed'}
           working={working}
           cwd={info.cwd}
@@ -322,6 +323,10 @@ export function ChatPanel({
   )
 }
 
+/** Cabeçalho das mensagens trocadas entre agentes e das automáticas do Clawos. */
+const INTERNAL_MESSAGE =
+  /^(Pedido do Maestro|Tarefa do Gerente|Mensagem do Maestro|Relato de [^:\n]+|Mensagem automática do Clawos):\s*([\s\S]*)$/
+
 /** Memoizado: durante o streaming só a mensagem que está mudando re-renderiza. */
 const ChatItemView = memo(function ChatItemView({
   item,
@@ -338,7 +343,19 @@ const ChatItemView = memo(function ChatItemView({
   onRespond: (requestId: string, optionId: string | null) => void
 }) {
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      // Mensagens de outros agentes (pedido do maestro, relato do gerente…) e as
+      // automáticas do Clawos não são falas do usuário: aparecem como recado, com o remetente.
+      const internal = INTERNAL_MESSAGE.exec(item.text)
+      if (internal)
+        return (
+          <div className="rounded-md border border-dashed bg-muted/40 px-3 py-2 text-sm select-text">
+            <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+              <ArrowDownToLine className="size-3" /> {internal[1]}
+            </div>
+            <div className="whitespace-pre-wrap text-foreground/90">{internal[2]!.trim()}</div>
+          </div>
+        )
       return (
         <div className="ml-auto max-w-[85%] rounded-lg bg-secondary px-3 py-2 text-sm whitespace-pre-wrap select-text">
           {item.text}
@@ -358,6 +375,7 @@ const ChatItemView = memo(function ChatItemView({
           )}
         </div>
       )
+    }
     case 'assistant':
       return (
         <div className="select-text">

@@ -9,6 +9,7 @@ export type MainView =
   | { kind: 'tasks'; projectId: string | null }
   | { kind: 'mesa' }
   | { kind: 'decisions' }
+  | { kind: 'maestro' }
 
 const TASKS_PANEL_KEY = 'clawos.tasksPanelOpen'
 

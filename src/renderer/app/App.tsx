@@ -207,6 +207,7 @@ function MobileTitle() {
     const id = project ? s.activeByProject[project.id] : null
     return id ? (s.chats[id]?.info.title ?? null) : null
   })
+  if (view.kind === 'maestro') return <span className="text-sm font-medium">Maestro</span>
   if (view.kind === 'decisions') return <span className="text-sm font-medium">Decisões</span>
   if (view.kind === 'tasks') return <span className="text-sm font-medium">Tarefas</span>
   if (!project) return <span className="text-sm font-medium">Clawos</span>

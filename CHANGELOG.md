@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0
+
+- **Maestro**: um agente acima de todos os projetos, com tela própria (no topo da barra lateral). Você pede a ele; ele descobre de qual projeto é, entrega ao gerente do projeto e fica livre para o próximo pedido, mesmo de outro projeto. Ao lado da conversa, o quadro da equipe mostra quem está trabalhando em qual projeto.
+- **Gerente e agentes por função em cada projeto**: cada projeto tem um gerente fixo, que guarda o contexto, monta o plano e distribui para agentes de função (Front-end, Testes, Revisor…). Os agentes surgem conforme o trabalho e ficam no projeto. Quando terminam, o relato sobe sozinho: agente → gerente → maestro → você.
+- **Plano aprovado sem travar**: pedidos maiores chegam como plano na caixa de Decisões; enquanto você não aprova, o maestro segue aceitando outros pedidos.
+- **Projeto como equipe**: na barra lateral, o projeto mostra o gerente e os agentes em vez de uma lista de chats. As conversas anteriores continuam em "Conversas avulsas". Abrir um agente mostra o que ele está fazendo e aceita um pedido direto.
+- **Fila de mensagens**: dá para escrever para um agente ocupado; a mensagem vira o próximo turno dele.
+
 ## 0.13.0
 
 - **Decisões**: novo item no topo da barra lateral que reúne tudo que espera você, de todas as conversas de todos os projetos: aprovações, pedidos de chave e perguntas dos agentes. Cada pedido mostra o projeto e a conversa e é respondido ali mesmo, com um clique, sem abrir o chat. O número ao lado mostra quantos agentes estão parados esperando.

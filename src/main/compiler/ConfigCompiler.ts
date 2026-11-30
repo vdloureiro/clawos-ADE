@@ -34,6 +34,8 @@ export interface CompileContext {
   globalMcp: GlobalMcp[]
   /** Pasta neutra para o `npx` dos MCPs (não lê o projeto; ver `withNpxPrefix`). */
   npxPrefix?: string
+  /** Instruções do papel da sessão no organograma (maestro, gerente, agente de função). */
+  extraInstructions?: string
 }
 
 export interface GeneratedLink {
@@ -336,7 +338,13 @@ function systemAppend(ctx: CompileContext, instructions: string | undefined): st
   const clawos = ctx.config.mcpServers?.[CLAWOS_MCP_NAME] ? CLAWOS_INSTRUCTIONS : undefined
   // As regras de autonomia dependem das ferramentas do Clawos (report_status).
   const autonomy = clawos ? autonomyInstructions(ctx.config.autonomy) : undefined
-  return [instructions, clawos, autonomy, languageInstruction(ctx.config.language)]
+  return [
+    instructions,
+    ctx.extraInstructions,
+    clawos,
+    autonomy,
+    languageInstruction(ctx.config.language),
+  ]
     .filter(Boolean)
     .join('\n\n')
 }

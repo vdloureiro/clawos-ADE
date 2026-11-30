@@ -183,6 +183,17 @@ export async function openInDock(
   else pending.set(projectId, [...(pending.get(projectId) ?? []), { sessionId, groupId }])
 }
 
+/** Abre o chat do gerente do projeto (criando o gerente na primeira vez). */
+export async function openManager(projectId: string): Promise<void> {
+  try {
+    const manager = await window.clawos.invoke('org:manager', projectId)
+    await useSessionsStore.getState().loadProject(projectId)
+    await openInDock(projectId, manager.id)
+  } catch (error) {
+    alert(cleanIpcError(error))
+  }
+}
+
 /** Cria uma sessão nova e abre num painel (no grupo indicado ou no ativo). */
 export async function newSessionInDock(
   projectId: string,

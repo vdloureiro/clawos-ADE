@@ -151,4 +151,12 @@ export const MIGRATIONS: string[] = [
     UNIQUE (session_id, item_index)
   );
   `,
+  /* 9 */ `
+  -- Organograma: uma sessão pode ser o maestro (global), o gerente de um projeto ou um
+  -- agente de função do projeto. NULL = conversa avulsa (as anteriores a esta versão).
+  ALTER TABLE sessions ADD COLUMN role TEXT;
+  ALTER TABLE sessions ADD COLUMN role_name TEXT;
+  -- Projeto interno do Clawos (a "sala" do maestro): não aparece na lista de projetos.
+  ALTER TABLE projects ADD COLUMN internal INTEGER NOT NULL DEFAULT 0;
+  `,
 ]

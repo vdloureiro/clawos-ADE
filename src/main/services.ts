@@ -8,6 +8,8 @@ import { ClawosMcpServer } from './clawos/ClawosMcpServer'
 import { CLAWOS_MCP_NAME, clawosTools, type SessionContextInfo } from './clawos/tools'
 import { CpanelClient, type CpanelCredentials } from './cpanel/CpanelClient'
 import { cpanelTools } from './cpanel/cpanelTools'
+import { OrgManager } from './org/OrgManager'
+import { orgTools } from './org/orgTools'
 import { getDb } from './db'
 import { LayoutRepo } from './layouts/LayoutRepo'
 import { broadcast } from './remote/bus'
@@ -30,7 +32,11 @@ export interface Services {
   tasks: TaskRepo
   sharedMcps: SharedMcpStore
   pins: PinRepo
+  org: OrgManager
 }
+
+/** Ferramentas gerais que o maestro também usa (ele não mexe em chaves nem em arquivos). */
+const MAESTRO_BASE = new Set(['ask_user', 'report_status'])
 
 /** Evento para todas as interfaces (janelas e aparelhos do acesso remoto). */
 export function sendToAll(channel: string, payload: unknown): void {
@@ -136,16 +142,40 @@ export function initServices(): Services {
         `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
       ),
   })
-  // As ferramentas de cPanel só aparecem para os agentes depois de a conta ser conectada.
-  const clawosMcp = new ClawosMcpServer(() =>
-    cpanelCredentials(sharedMcps) ? [...baseTools, ...hostingTools] : baseTools,
-  )
+  const roleTools = orgTools({
+    org: {
+      overview: () => org.overview(),
+      team: (projectId) => org.team(projectId),
+      delegate: (project, request) => org.delegate(project, request),
+      assign: (sessionId, role, task) => org.assign(sessionId, role, task),
+      message: (project, role, text) => org.message(project, role, text),
+    },
+    caller: (id) => {
+      const { summary } = sessionRepo.get(id)
+      return { role: summary.role, projectId: summary.projectId }
+    },
+    askUser: (id, question) => sessions.askUser(id, question),
+  })
+  // A lista é montada para quem chama: o maestro só despacha (não recebe as ferramentas de
+  // projeto), o gerente ganha as de distribuir, e o cPanel só aparece depois de conectado.
+  const clawosMcp = new ClawosMcpServer((sessionId) => {
+    const { role } = sessionRepo.get(sessionId).summary
+    if (role === 'maestro')
+      return [...baseTools.filter((t) => MAESTRO_BASE.has(t.name)), ...roleTools.maestro]
+    return [
+      ...baseTools,
+      ...(cpanelCredentials(sharedMcps) ? hostingTools : []),
+      ...(role === 'manager' ? roleTools.manager : []),
+    ]
+  })
 
   const sessions = new SessionManager({
     projects,
     secrets,
     repo: sessionRepo,
     clawosMcp,
+    onReport: (id, report) => org.report(id, report),
+    roleInstructions: (summary) => org.brief(summary),
     generatedRoot: join(app.getPath('userData'), 'generated'),
     npxPrefix: npxPrefixDir(),
     send: sendToAll,
@@ -155,7 +185,14 @@ export function initServices(): Services {
     globalMcps,
     worktrees: new WorktreeManager(join(app.getPath('userData'), 'worktrees')),
   })
+  const org = new OrgManager({
+    projects,
+    sessions,
+    repo: sessionRepo,
+    dataDir: app.getPath('userData'),
+  })
   services = {
+    org,
     projects,
     secrets,
     sessions,

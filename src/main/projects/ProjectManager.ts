@@ -78,8 +78,25 @@ export class ProjectManager {
   constructor(private readonly db: Database.Database) {}
 
   list(): Project[] {
-    const rows = this.db.prepare('SELECT * FROM projects ORDER BY sort_order').all() as ProjectRow[]
+    // Projetos internos (a sala do maestro) não entram na lista do usuário.
+    const rows = this.db
+      .prepare('SELECT * FROM projects WHERE internal = 0 ORDER BY sort_order')
+      .all() as ProjectRow[]
     return rows.map(toProject)
+  }
+
+  /** Garante um projeto interno do Clawos (id fixo, pasta própria, fora da barra lateral). */
+  ensureInternal(id: string, name: string, path: string): Project {
+    mkdirSync(path, { recursive: true })
+    const now = Date.now()
+    this.db
+      .prepare(
+        `INSERT INTO projects (id, name, path, color, default_agent, created_at, last_opened_at, sort_order, internal)
+         VALUES (?, ?, ?, '#8b5cf6', 'claude', ?, ?, -1, 1)
+         ON CONFLICT (id) DO UPDATE SET path = excluded.path, name = excluded.name`,
+      )
+      .run(id, name, path, now, now)
+    return this.get(id)
   }
 
   get(id: string): Project {

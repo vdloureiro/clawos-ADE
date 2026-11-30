@@ -234,6 +234,10 @@ export interface InvokeChannels {
     args: [sessionId: string, requestId: string, answer: string | null]
     result: void
   }
+  /** A sessão do maestro (criada na primeira vez). */
+  'org:maestro': { args: []; result: SessionSummary }
+  /** O gerente de um projeto (criado na primeira vez). */
+  'org:manager': { args: [projectId: string]; result: SessionSummary }
   /** Tudo que espera o usuário, de todas as conversas ativas. */
   'decisions:list': { args: []; result: Decision[] }
   /** Marca como visto o aviso de estado de uma conversa (entrega ou bloqueio). */

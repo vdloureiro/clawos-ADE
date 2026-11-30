@@ -184,38 +184,55 @@ Não entra como automação completa (captcha, SMS, termos de uso). Entra como r
 - A mesma tela está ligada no modo celular, mas não foi conferida num aparelho. A notificação do sistema já existia e passou a valer também para perguntas.
 - Limite: a caixa cobre conversas com o agente ativo. Pedidos pendentes não sobrevivem a fechar o app (o agente é encerrado junto e o pedido é cancelado).
 
-## Fase 5 — Agente maestro e time de trabalhadores
+## Fase 5 — Maestro, gerentes e agentes (redesenhada em 2026-11-30)
 
-**Conceito novo: objetivo.** Um objetivo tem descrição, definição de pronto, orçamento, um maestro e N trabalhadores. É gravado no banco (tabela nova) e liga as conversas e tarefas que nasceram dele.
+O workspace deixa de ser "projetos com vários chats" e passa a ser uma empresa: um **maestro** (o COO) acima de tudo, um **gerente** por projeto e **agentes por função** dentro de cada projeto. Você fala com o maestro; quem trabalha em paralelo são os agentes dos projetos.
 
-**Ferramentas do maestro (no MCP interno)**
+**Como funciona**
 
-- `create_task`, `update_task`: usa o quadro de tarefas que já existe.
-- `spawn_worker`: abre um trabalhador com papel, instruções e agente escolhido, sempre em worktree isolada (já existe).
-- `worker_status`, `read_worker_result`, `send_to_worker`.
-- `merge_worker`: mescla a worktree; conflito volta para o maestro resolver ou escalar.
-- `note_write`, `note_read`: memória compartilhada do objetivo (um arquivo Markdown por objetivo), para decisões e contexto não se perderem entre agentes.
-- `ask_user`: vai para a caixa de decisões.
+- **Maestro:** um agente único, global, com tela própria. Recebe o pedido, decide de qual projeto é e entrega ao gerente daquele projeto. Como só despacha, fica livre em segundos para o próximo pedido, de qualquer projeto.
+- **Gerente do projeto:** agente fixo, que guarda o contexto do projeto. Recebe o pedido do maestro, propõe o plano e distribui para os agentes de função.
+- **Agentes de função:** fixos por função dentro do projeto (ex.: Front-end, Back-end, Revisor). Surgem conforme o gerente precisa e ficam no projeto, com o histórico deles.
+- **Relatos sobem sozinhos:** quando um agente termina ou trava, o gerente é avisado; quando o gerente fecha o pedido, o maestro é avisado; o que depende de você cai na caixa de Decisões.
+- **Plano passa por você** (decisão 3), como cartão em Decisões: o gerente espera a aprovação, mas o maestro segue aceitando outros pedidos.
+- **Falar direto com um agente** continua possível: abrir o agente dentro do projeto mostra o que ele está fazendo e aceita um pedido direto, como checar algo com um funcionário.
 
-**Fluxo**
+**Decisões do usuário**
 
-1. Você escreve o objetivo. O maestro devolve um plano (tarefas, quem faz o quê, estimativa de consumo).
-2. Você aprova o plano (decisão 3: no começo, todo plano passa por você). O Clawos registra quantos planos foram aprovados sem alteração, para embasar a hora de afrouxar isso.
-3. O maestro abre os trabalhadores, acompanha, mescla e reporta.
+1. Agentes fixos por função dentro do projeto.
+2. Ao abrir um projeto aparece só o gerente; os outros agentes surgem conforme o trabalho. As conversas antigas ficam como histórico.
+3. Plano como cartão em Decisões, sem travar o maestro.
+4. A Mesa atual sai e dá lugar a um **escritório virtual em pixel art**: todos os agentes à vista, com o estado de cada um; clicar num agente abre o chat dele.
 
-**Limites obrigatórios**
+**Etapas**
 
-- Sem teto fixo de trabalhadores (decisão 4): o maestro dimensiona o time pelo que o objetivo precisa para sair bom, funcional, bonito e seguro, e mostra o tamanho do time no plano que você aprova.
-- O limite real é o da sua assinatura de Claude e Codex. Ao bater nele, o Clawos pausa os trabalhadores, avisa na caixa de decisões e retoma sozinho quando o limite renova, em vez de falhar.
-- Trava contra descontrole: um objetivo que passar muito do tamanho de time aprovado no plano para e pede nova aprovação.
-- Um trabalhador não cria outros trabalhadores.
-- Botão de pausar e de encerrar o objetivo inteiro.
+| Etapa | Entrega                                                                                                                                               |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 5a    | Organograma no banco, maestro que delega sem travar, gerente que distribui, relatos subindo, tela do maestro (pedido + quadro de agentes por projeto) |
+| 5b    | Projeto como lista de agentes na barra lateral: gerente primeiro, agentes de função, conversas antigas recolhidas                                     |
+| 5c    | Escritório virtual em pixel art no lugar da Mesa                                                                                                      |
+| 5d    | Limites: teto de time aprovado no plano, pausa ao bater o limite da assinatura, pausar e encerrar um pedido inteiro                                   |
+
+**Estado das etapas 5a e 5b (2026-11-30)**
+
+- Organograma em [OrgManager.ts](../src/main/org/OrgManager.ts); ferramentas de delegação em [orgTools.ts](../src/main/org/orgTools.ts); instruções de cada papel em [org.ts](../src/shared/org.ts). O maestro vive num projeto interno, fora da lista de projetos.
+- Ferramentas: o maestro tem `org_overview`, `delegate` e `message_agent`; o gerente tem `team`, `propose_plan` e `assign`. Nenhuma espera o trabalho terminar. Os relatos sobem por `report_status`.
+- Mensagens entre agentes entram numa fila por agente; mandar um pedido ao maestro enquanto ele despacha outro também entra na fila.
+- Tela do maestro em [MaestroView.tsx](../src/renderer/components/maestro/MaestroView.tsx): conversa de um lado, quadro da equipe por projeto do outro. Item "Maestro" no topo da barra lateral.
+- Barra lateral do projeto: gerente primeiro, agentes de função em seguida, "Conversas avulsas" recolhidas (as antigas continuam lá). Painel vazio do projeto oferece "Falar com o Gerente".
+- Verificado com o Claude em conversas reais: dois pedidos de projetos diferentes despachados em cerca de 5 segundos cada e executados em paralelo; um pedido maior passou por plano em Decisões, aprovação, dois agentes de função criados (Conteúdo e Testes) e relato final ao maestro, com um segundo pedido entrando na fila no meio.
+- Pendente (etapa 5d): teto de time, pausa ao bater o limite da assinatura, pausar ou encerrar um pedido inteiro, pasta isolada automática quando dois agentes mexem no mesmo código. Hoje os agentes de um projeto trabalham na mesma pasta.
+- Atenção: os agentes seguem a política de autonomia do projeto. Num projeto sem nível definido, o gerente e os agentes pedem permissão a cada ação, e os pedidos caem em Decisões.
+
+**Limites que continuam valendo**
+
+- O maestro processa uma mensagem por vez; um pedido enviado enquanto ele despacha outro entra numa fila curta.
+- Cada agente trabalhando é um processo e consome o limite da assinatura.
+- Agentes do mesmo projeto trabalham na mesma pasta; quando dois precisarem mexer no mesmo código ao mesmo tempo, o gerente usa pasta isolada (worktree) para um deles.
 
 **Pronto quando**
 
-- Um objetivo real de tamanho médio (ex.: "adicione login com Google e a tela de perfil") é dividido em pelo menos dois trabalhadores, mesclado e entregue cumprindo a definição de pronto, com no máximo a aprovação do plano.
-
----
+- Dois pedidos de projetos diferentes, enviados em seguida ao maestro, são entregues aos gerentes certos e executados em paralelo, e os resultados voltam para você sem abrir nenhum chat de projeto.
 
 ## Fase 6 — Revisor antes da entrega
 
@@ -243,13 +260,7 @@ Não entra como automação completa (captcha, SMS, termos de uso). Entra como r
 
 ## Fase 8 — Visão do time
 
-- Uma tela por objetivo: uma linha por agente com papel, o que está fazendo agora, progresso nas tarefas, consumo e onde travou.
-- Resumo "enquanto você estava fora": o que foi concluído, o que precisa de você, o que falhou.
-- Clicar numa linha abre a conversa daquele agente; a Mesa continua servindo para acompanhar vários de perto.
-
-**Pronto quando**
-
-- Dá para entender o estado de um objetivo com cinco agentes em menos de um minuto, sem abrir conversa.
+Absorvida pela fase 5: a tela do maestro (5a) e o escritório virtual (5c) são a visão do time.
 
 ---
 

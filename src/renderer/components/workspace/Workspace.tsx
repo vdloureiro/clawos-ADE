@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useActiveProject, useProjectsStore } from '@/stores/projects'
 import { TasksSidePanel } from '@/components/tasks/TasksSidePanel'
 import { DecisionsView } from '@/components/decisions/DecisionsView'
+import { MaestroView } from '@/components/maestro/MaestroView'
 import { TasksView } from '@/components/tasks/TasksView'
+import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui'
 import { DockWorkspace } from './DockWorkspace'
 import { MesaHeader, MesaWorkspace } from './MesaWorkspace'
@@ -28,12 +30,16 @@ export function Workspace() {
   // montada escondida, como os docks dos projetos.
   const [mesaMounted, setMesaMounted] = useState(showingMesa)
   if (showingMesa && !mesaMounted) setMesaMounted(true)
+  const [maestroMounted, setMaestroMounted] = useState(view.kind === 'maestro')
+  if (view.kind === 'maestro' && !maestroMounted) setMaestroMounted(true)
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b px-3 [-webkit-app-region:drag]">
         {showingMesa ? (
           <MesaHeader />
+        ) : view.kind === 'maestro' ? (
+          <span className="text-sm font-medium">Maestro</span>
         ) : view.kind === 'decisions' ? (
           <span className="text-sm font-medium">Decisões</span>
         ) : showingTasks ? (
@@ -63,6 +69,17 @@ export function Workspace() {
           {view.kind === 'tasks' && (
             <div className="absolute inset-0 z-10 bg-background">
               <TasksView projectId={view.projectId} />
+            </div>
+          )}
+          {/* Montado desde a primeira visita, para a conversa com o maestro não reiniciar. */}
+          {maestroMounted && (
+            <div
+              className={cn(
+                'absolute inset-0 bg-background',
+                view.kind === 'maestro' ? 'z-10' : 'invisible',
+              )}
+            >
+              <MaestroView />
             </div>
           )}
           {view.kind === 'decisions' && (

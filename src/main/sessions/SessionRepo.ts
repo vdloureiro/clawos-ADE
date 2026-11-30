@@ -1,6 +1,12 @@
 import type Database from 'better-sqlite3'
 import type { ChatItem } from '@shared/chat'
-import type { AgentId, SessionConfigChoice, SessionStatus, SessionSummary } from '@shared/types'
+import type {
+  AgentId,
+  SessionConfigChoice,
+  SessionRole,
+  SessionStatus,
+  SessionSummary,
+} from '@shared/types'
 
 interface SessionRow {
   id: string
@@ -14,6 +20,8 @@ interface SessionRow {
   base_branch: string | null
   base_commit: string | null
   config: string | null
+  role: string | null
+  role_name: string | null
   status: string
   created_at: number
   updated_at: number
@@ -65,14 +73,16 @@ export class SessionRepo {
     agentId: AgentId
     title: string
     worktree?: StoredSession['worktree']
+    role?: SessionRole
+    roleName?: string
   }): void {
     const now = Date.now()
     const wt = input.worktree
     this.db
       .prepare(
         `INSERT INTO sessions (id, project_id, agent_id, title, mode, worktree_path, branch, base_branch, base_commit,
-                               status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)`,
+                               role, role_name, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)`,
       )
       .run(
         input.id,
@@ -84,9 +94,26 @@ export class SessionRepo {
         wt?.branch ?? null,
         wt?.baseBranch ?? null,
         wt?.baseCommit ?? null,
+        input.role ?? null,
+        input.roleName ?? null,
         now,
         now,
       )
+  }
+
+  /** Sessão com um papel no projeto (o gerente, ou o agente de uma função pelo nome). */
+  findByRole(projectId: string, role: SessionRole, roleName?: string): StoredSession | null {
+    const rows = this.db
+      .prepare(
+        `SELECT s.*, COALESCE(s.worktree_path, p.path) AS cwd, p.path AS project_path FROM sessions s JOIN projects p ON p.id = s.project_id
+         WHERE s.project_id = ? AND s.role = ? ORDER BY s.created_at`,
+      )
+      .all(projectId, role) as SessionRow[]
+    const wanted = roleName?.trim().toLowerCase()
+    const row = wanted
+      ? rows.find((r) => (r.role_name ?? '').trim().toLowerCase() === wanted)
+      : rows[0]
+    return row ? toStored(row) : null
   }
 
   get(id: string): StoredSession {
@@ -249,6 +276,8 @@ function toStored(row: SessionRow): StoredSession {
       cwd: row.cwd,
       title: row.title,
       branch: row.branch,
+      role: (row.role as SessionRole | null) ?? null,
+      roleName: row.role_name,
       mode: worktree ? 'worktree' : 'shared',
       baseBranch: worktree?.baseBranch ?? null,
       // Sessões fora da memória estão sempre encerradas; o status vivo vem do SessionManager.

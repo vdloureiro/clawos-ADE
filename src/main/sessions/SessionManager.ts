@@ -15,6 +15,8 @@ import type {
   WorktreeDiff,
   SecretScope,
   PermissionDefault,
+  SessionRole,
+  SessionStatus,
 } from '@shared/types'
 import { AgentSession } from '../agents/AgentSession'
 import { carryClaudeHistory } from '../agents/claudeHistory'
@@ -92,6 +94,13 @@ export interface SessionManagerDeps {
   sharedMcps: SharedMcpStore
   /** MCPs globais do usuário no agente (o compilador os desliga na sessão). */
   globalMcps: (agentId: AgentId) => Promise<GlobalMcp[]>
+  /**
+   * Organograma: encaminha o relato de uma sessão para quem está acima dela. Retorna
+   * `internal` quando o relato não deve ir para a caixa de decisões do usuário.
+   */
+  onReport?: (sessionId: string, report: StatusReport) => 'internal' | 'user'
+  /** Instruções do papel da sessão no organograma (maestro, gerente, agente). */
+  roleInstructions?: (summary: SessionSummary) => string | undefined
   /** MCP interno do Clawos (ferramentas do app para o agente), um token por sessão. */
   clawosMcp?: {
     configFor: (sessionId: string) => Promise<McpServerConfig>
@@ -130,7 +139,13 @@ export class SessionManager {
     projectId: string,
     agentId?: AgentId,
     mode: SessionMode = 'shared',
-    options: { title?: string; initialPrompt?: string } = {},
+    options: {
+      title?: string
+      initialPrompt?: string
+      /** Papel no organograma (maestro, gerente, agente de função). */
+      role?: SessionRole
+      roleName?: string
+    } = {},
   ): Promise<SessionSummary> {
     const project = this.deps.projects.get(projectId)
     const id = randomUUID()
@@ -142,6 +157,8 @@ export class SessionManager {
       agentId: agentId ?? project.defaultAgent,
       title: options.title?.trim().slice(0, 80) || NEW_TITLE,
       worktree,
+      role: options.role,
+      roleName: options.roleName,
     })
     if (options.initialPrompt)
       this.pendingPrompts.set(id, { text: options.initialPrompt, attachments: [] })
@@ -181,6 +198,16 @@ export class SessionManager {
       this.restart(id)
       return
     }
+    // Agente ocupado: a mensagem entra na fila e vira o próximo turno (é o que deixa mandar
+    // um pedido atrás do outro para o maestro sem esperar ele terminar de despachar).
+    if (current.chat.status === 'working' || current.chat.status === 'awaiting_permission') {
+      this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments }])
+      this.handleEvent(id, {
+        type: 'notice',
+        text: `Na fila (o agente está ocupado): ${text.replace(/\s+/g, ' ').slice(0, 120)}`,
+      })
+      return
+    }
     const session = this.requireAgent(id)
     const live = this.live.get(id)!
     if (live.chat.info.title === NEW_TITLE) {
@@ -190,6 +217,44 @@ export class SessionManager {
       this.changed(live.chat.info.projectId)
     }
     void session.prompt(text, attachments)
+  }
+
+  /** Mensagens de outros agentes esperando a sessão ficar livre (uma fila por sessão). */
+  private readonly inbox = new Map<string, { text: string; attachments: string[] }[]>()
+
+  /**
+   * Entrega uma mensagem a uma sessão sem esperar: se ela está livre, vira um turno agora;
+   * se está trabalhando (ou ainda abrindo), entra na fila e é enviada quando o turno
+   * acabar. É assim que maestro, gerentes e agentes conversam sem travar uns aos outros.
+   */
+  enqueue(id: string, text: string): void {
+    const live = this.live.get(id)
+    if (!live || live.chat.status === 'error' || live.chat.status === 'closed') {
+      // Sessão fechada: religa e manda assim que estiver pronta.
+      this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments: [] }])
+      if (!live) this.open(id)
+      else this.restart(id)
+      return
+    }
+    if (live.chat.status === 'ready' && live.agent && !this.pendingPrompts.has(id)) {
+      this.prompt(id, text)
+      return
+    }
+    this.inbox.set(id, [...(this.inbox.get(id) ?? []), { text, attachments: [] }])
+  }
+
+  /** Estado resumido de uma sessão (para o organograma). */
+  statusOf(id: string): { status: SessionStatus; live: boolean; report: StatusReport | null } {
+    const live = this.live.get(id)
+    if (!live) return { status: 'closed', live: false, report: null }
+    const report = live.report
+      ? {
+          status: live.report.status,
+          summary: live.report.summary,
+          question: live.report.question,
+        }
+      : null
+    return { status: live.chat.status, live: true, report }
   }
 
   cancel(id: string): Promise<void> {
@@ -305,6 +370,7 @@ export class SessionManager {
     }
     this.edits.forget(id)
     this.deps.clawosMcp?.revoke(id)
+    this.inbox.delete(id)
     this.pendingPrompts.delete(id)
     if (stored.worktree) await this.deps.worktrees.discard(stored.projectPath, stored.worktree)
     this.deps.repo.delete(id)
@@ -578,6 +644,7 @@ export class SessionManager {
       },
     }
     const compiled = compile({
+      extraInstructions: this.deps.roleInstructions?.(summary),
       agentId: summary.agentId,
       projectPath: project.path,
       config,
@@ -619,6 +686,12 @@ export class SessionManager {
       if (event.status === 'ready' && pending) {
         this.pendingPrompts.delete(id)
         this.prompt(id, pending.text, pending.attachments)
+      } else if (event.status === 'ready') {
+        // Livre: atende a próxima mensagem que outro agente deixou na fila.
+        const queue = this.inbox.get(id)
+        const next = queue?.shift()
+        if (queue?.length === 0) this.inbox.delete(id)
+        if (next !== undefined) this.prompt(id, next.text, next.attachments)
       }
     }
     if (event.type === 'permission_request') {
@@ -705,6 +778,8 @@ export class SessionManager {
     const live = this.live.get(id)
     if (!live) throw new Error('A sessão não está ativa.')
     live.turn.reported = true
+    // Relato de um agente de função sobe para o gerente dele, não para o usuário.
+    if (this.deps.onReport?.(id, report) === 'internal') return
     live.report = { ...report, at: Date.now() }
     if (report.status !== 'done')
       this.deps.notify(live.chat.info, 'permission', report.question ?? report.summary)

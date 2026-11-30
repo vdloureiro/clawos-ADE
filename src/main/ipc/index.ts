@@ -149,7 +149,7 @@ function saveAttachment(name: string, data: Uint8Array): string {
 }
 
 export function registerIpcHandlers(): void {
-  const { projects, secrets, sessions, layouts, tasks, sharedMcps, pins } = getServices()
+  const { projects, secrets, sessions, layouts, tasks, sharedMcps, pins, org } = getServices()
 
   handle('app:info', () => ({
     name: app.getName(),
@@ -393,6 +393,8 @@ export function registerIpcHandlers(): void {
   handle('session:answer', (id, requestId, answer) =>
     sessions.answerQuestion(id, requestId, answer),
   )
+  handle('org:maestro', () => org.maestro())
+  handle('org:manager', (projectId) => org.manager(projectId))
   handle('decisions:list', () => sessions.decisions())
   handle('decisions:dismiss', (id) => sessions.dismissReport(id))
   handle('session:secret', (id, requestId, value, scope) =>

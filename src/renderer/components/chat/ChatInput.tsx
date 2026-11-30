@@ -34,6 +34,7 @@ export interface SendPayload {
 export function ChatInput({
   disabled,
   unavailable = false,
+  queueWhileWorking = false,
   working,
   cwd,
   loadFiles,
@@ -45,6 +46,8 @@ export function ChatInput({
   agentId,
   onClawosCommand,
 }: {
+  /** Enviar enquanto o agente trabalha põe a mensagem na fila dele (maestro e agentes). */
+  queueWhileWorking?: boolean
   disabled: boolean
   /** Sessão em erro ou encerrada (e não apenas conectando). */
   unavailable?: boolean
@@ -214,7 +217,7 @@ export function ChatInput({
       onClawosCommand(own)
       return
     }
-    if ((!value && attachments.length === 0) || disabled || working) return
+    if ((!value && attachments.length === 0) || disabled || (working && !queueWhileWorking)) return
     onSend({ text: value || 'Veja os arquivos anexados.', attachments })
     setText('')
     setAttachments([])
@@ -460,7 +463,7 @@ export function ChatInput({
             </div>
           )}
           <div className="ml-auto shrink-0 pl-1">
-            {working ? (
+            {working && !(queueWhileWorking && text.trim()) ? (
               <Button
                 size="icon"
                 variant="secondary"
@@ -476,7 +479,7 @@ export function ChatInput({
                 className="size-7"
                 onClick={send}
                 disabled={disabled || (!text.trim() && attachments.length === 0)}
-                title="Enviar"
+                title={working ? 'Pôr na fila (o agente está ocupado)' : 'Enviar'}
               >
                 <ArrowUp className="size-4" />
               </Button>

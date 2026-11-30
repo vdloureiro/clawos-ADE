@@ -2,6 +2,7 @@ import { ArrowLeft, MessageSquarePlus } from 'lucide-react'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { FilePanel } from '@/components/files/FilePanel'
 import { DecisionsView } from '@/components/decisions/DecisionsView'
+import { MaestroView } from '@/components/maestro/MaestroView'
 import { TasksView } from '@/components/tasks/TasksView'
 import { Button } from '@/components/ui/button'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
@@ -45,6 +46,7 @@ export function MobileWorkspace() {
       </div>
     )
 
+  if (view.kind === 'maestro') return <MaestroView />
   if (view.kind === 'decisions') return <DecisionsView />
   if (view.kind === 'tasks') return <TasksView projectId={view.projectId} />
   if (!project) return <Onboarding />

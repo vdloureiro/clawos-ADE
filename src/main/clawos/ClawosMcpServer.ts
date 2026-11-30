@@ -20,8 +20,11 @@ export class ClawosMcpServer {
   private readonly tokenBySession = new Map<string, string>()
   private readonly sessionByToken = new Map<string, string>()
 
-  /** `tools` pode ser uma função: a lista é montada a cada chamada (ex.: cPanel conectado). */
-  constructor(private readonly tools: ClawosTool[] | (() => ClawosTool[])) {}
+  /**
+   * `tools` pode ser uma função: a lista é montada a cada chamada, para a sessão que está
+   * chamando (o maestro e os gerentes têm ferramentas que os outros agentes não têm).
+   */
+  constructor(private readonly tools: ClawosTool[] | ((sessionId: string) => ClawosTool[])) {}
 
   /** Config de MCP (formato do project.yaml) para a sessão; sobe o servidor se preciso. */
   async configFor(sessionId: string): Promise<McpServerConfig> {
@@ -100,7 +103,7 @@ export class ClawosMcpServer {
 
   private serverFor(sessionId: string): McpServer {
     const server = new McpServer({ name: CLAWOS_MCP_NAME, version: '1.0.0' })
-    for (const tool of typeof this.tools === 'function' ? this.tools() : this.tools) {
+    for (const tool of typeof this.tools === 'function' ? this.tools(sessionId) : this.tools) {
       server.registerTool(
         tool.name,
         { description: tool.description, inputSchema: tool.input },
