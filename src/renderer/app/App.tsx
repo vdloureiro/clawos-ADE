@@ -95,11 +95,15 @@ export function App() {
     const offTasks = subscribeToTaskEvents()
     const offDecisions = subscribeToDecisions()
     const offOrg = subscribeToOrg()
+    const offProjects = window.clawos.on('projects:changed', () => {
+      void useProjectsStore.getState().load()
+    })
     return () => {
       window.removeEventListener('focus', onFocus)
       offTasks()
       offDecisions()
       offOrg()
+      offProjects()
       offSessions()
       offFocus()
       offCommand()

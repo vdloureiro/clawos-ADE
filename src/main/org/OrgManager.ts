@@ -11,7 +11,7 @@ import {
   type OrgOverview,
   type OrgState,
 } from '@shared/org'
-import type { Project, SessionSummary } from '@shared/types'
+import { PROJECT_COLORS, type Project, type SessionSummary } from '@shared/types'
 import type { ProjectManager } from '../projects/ProjectManager'
 import type { SessionManager } from '../sessions/SessionManager'
 import type { SessionRepo } from '../sessions/SessionRepo'
@@ -24,6 +24,10 @@ export interface OrgDeps {
   dataDir: string
   /** Avisa as telas que as pausas mudaram. */
   changed?: () => void
+  /** Cria a pasta de um projeto novo (pelo nome ou clonando) e devolve o caminho. */
+  createFolder?: (name: string, gitUrl?: string) => Promise<string>
+  /** Avisa as telas que a lista de projetos mudou. */
+  projectsChanged?: () => void
   /** Relógio e agendador (trocados nos testes). */
   now?: () => number
   schedule?: (fn: () => void, ms: number) => { cancel: () => void }
@@ -299,6 +303,36 @@ export class OrgManager {
         agents: this.team(p.id),
       })),
     }
+  }
+
+  /**
+   * Cria um projeto novo na pasta padrão do Clawos (já autorizado pelo usuário): a pasta,
+   * o registro no app e a política "autônomo com limites", pronta para receber pedidos.
+   */
+  async createProject(name: string, gitUrl?: string): Promise<Project> {
+    if (!this.deps.createFolder) throw new Error('Criar projetos não está disponível.')
+    const clean = name.trim()
+    if (!clean) throw new Error('Informe o nome do projeto.')
+    const existing = this.deps.projects
+      .list()
+      .find((p) => p.name.toLowerCase() === clean.toLowerCase())
+    if (existing) throw new Error(`Já existe um projeto chamado "${existing.name}".`)
+    const path = await this.deps.createFolder(clean, gitUrl)
+    const { config } = this.deps.projects.readConfig(path)
+    const project = this.deps.projects.create(
+      {
+        path,
+        name: clean,
+        color: PROJECT_COLORS[this.deps.projects.list().length % PROJECT_COLORS.length]!,
+        config: { ...config, name: clean, autonomy: { level: 'limited', ...config.autonomy } },
+        secrets: {},
+        writeConfig: true,
+        permissionDefault: 'ask',
+      },
+      () => {},
+    )
+    this.deps.projectsChanged?.()
+    return project
   }
 
   /** Maestro → gerente: entrega o pedido e volta na hora. */

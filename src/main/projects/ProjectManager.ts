@@ -1,3 +1,4 @@
+import { defaultProjectsHome, ensureProjectsHome } from './projectsHome'
 import { readFileRetrying } from '../fs/readRetry'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
@@ -83,6 +84,25 @@ export class ProjectManager {
       .prepare('SELECT * FROM projects WHERE internal = 0 ORDER BY sort_order')
       .all() as ProjectRow[]
     return rows.map(toProject)
+  }
+
+  /** Pasta padrão onde os projetos novos são criados (ajustável nas configurações). */
+  home(): string {
+    const row = this.db
+      .prepare("SELECT value FROM app_settings WHERE key = 'projectsHome'")
+      .get() as { value: string } | undefined
+    return row?.value || defaultProjectsHome()
+  }
+
+  setHome(path: string): string {
+    const target = resolve(path)
+    ensureProjectsHome(target)
+    this.db
+      .prepare(
+        "INSERT INTO app_settings (key, value) VALUES ('projectsHome', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
+      .run(target)
+    return target
   }
 
   /** Garante um projeto interno do Clawos (id fixo, pasta própria, fora da barra lateral). */

@@ -123,6 +123,16 @@ export interface InvokeChannels {
   'projects:add': { args: [path?: string]; result: Project | null }
   /** Analisa uma pasta para o assistente de novo projeto. */
   'projects:inspect': { args: [path: string]; result: FolderInspection }
+  /** Pasta padrão dos projetos novos. */
+  'projects:home': { args: []; result: string }
+  /** Troca a pasta padrão (os projetos existentes ficam onde estão). */
+  'projects:setHome': { args: [path: string]; result: string }
+  /** Cria a pasta de um projeto novo na pasta padrão, a partir do nome. */
+  'projects:newFolder': { args: [name: string]; result: string }
+  /** Clona um repositório para a pasta padrão. */
+  'projects:clone': { args: [url: string, name?: string]; result: string }
+  /** Move a pasta do projeto para a pasta padrão, mantendo conversas e configurações. */
+  'projects:moveHome': { args: [id: string]; result: Project }
   'projects:create': { args: [input: NewProjectInput]; result: Project }
   'projects:update': {
     args: [
@@ -294,6 +304,8 @@ export interface InvokeChannels {
 /** Canais de evento (main → renderer). */
 export interface EventChannels {
   'files:changed': { path: string }
+  /** A lista de projetos mudou fora da interface (o maestro criou um projeto). */
+  'projects:changed': Record<string, never>
   'session:event': { sessionId: string; event: SessionEvent }
   /** A lista de sessões de um projeto mudou (nova, título, status). */
   'sessions:changed': { projectId: string }
@@ -319,6 +331,7 @@ export type EventChannel = keyof EventChannels
 export const EVENT_CHANNELS: readonly EventChannel[] = [
   'session:event',
   'files:changed',
+  'projects:changed',
   'sessions:changed',
   'session:focus',
   'app:command',

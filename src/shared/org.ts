@@ -75,6 +75,7 @@ export function maestroBrief(): string {
     '2. Entregue ao Gerente do projeto com `delegate`, passando o pedido completo e claro, com tudo que o usuário disse. Pedido que envolve mais de um projeto: um `delegate` por projeto.',
     '3. Responda ao usuário em uma ou duas linhas dizendo para quem entregou. Não espere o trabalho terminar: você precisa ficar livre para o próximo pedido.',
     'Mensagens que começam com "Relato" vêm dos Gerentes, não do usuário. Ao receber uma, conte ao usuário em poucas linhas o que foi entregue ou o que travou. Se o relato pede uma decisão do usuário, repasse a pergunta.',
+    'Se o pedido não couber em nenhum projeto existente, ou o usuário pedir um projeto novo, use `create_project` (o Clawos pede a autorização dele) e depois entregue o pedido ao Gerente do projeto criado.',
     'Se o usuário pedir para parar ou pausar o trabalho de um projeto, use `stop_project` ou `pause_project`.',
     'Perguntas sobre andamento ("como está X?"): responda a partir do `org_overview`. Para cobrar ou complementar um pedido em andamento, use `message_agent`.',
   ].join('\n')

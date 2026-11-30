@@ -111,7 +111,29 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
 
   const chooseFolder = async () => {
     const path = await pickFolder('Pasta do projeto')
-    if (!path) return
+    if (path) await adopt(path)
+  }
+
+  /** Projeto novo: o Clawos cria a pasta (pelo nome) ou clona o repositório (pelo link). */
+  const createInHome = async (kind: 'novo' | 'git', value: string) => {
+    setError(null)
+    setBusy(true)
+    try {
+      const path =
+        kind === 'novo'
+          ? await window.clawos.invoke('projects:newFolder', value)
+          : await window.clawos.invoke('projects:clone', value)
+      await adopt(path)
+      if (kind === 'novo') setName(value.trim())
+    } catch (e) {
+      setError(cleanIpcError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Usa a pasta como o projeto: lê o que já existe nela e preenche o assistente. */
+  const adopt = async (path: string) => {
     setError(null)
     try {
       const info = await window.clawos.invoke('projects:inspect', path)
@@ -239,6 +261,8 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
               name={name}
               color={color}
               onChoose={() => void chooseFolder()}
+              onCreate={(kind, value) => void createInHome(kind, value)}
+              busy={busy}
               onName={setName}
               onColor={setColor}
             />
@@ -332,11 +356,102 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
 
 // ---------------------------------------------------------------------------
 
+type Source = 'novo' | 'git' | 'pasta'
+
+const SOURCES: { id: Source; label: string; hint: string }[] = [
+  { id: 'novo', label: 'Projeto novo', hint: 'Só o nome: o Clawos cria a pasta.' },
+  { id: 'git', label: 'Do Git', hint: 'Cole o link: o Clawos clona o repositório.' },
+  { id: 'pasta', label: 'Pasta existente', hint: 'Uma pasta que já está no computador.' },
+]
+
+/**
+ * De onde vem o projeto. Por padrão o Clawos cuida da pasta: os projetos ficam todos na
+ * pasta padrão (Documentos/Clawos), e basta dar o nome ou o link do repositório.
+ */
+function ProjectSource({
+  onChoose,
+  onCreate,
+  busy,
+}: {
+  onChoose: () => void
+  onCreate: (kind: 'novo' | 'git', value: string) => void
+  busy: boolean
+}) {
+  const [source, setSource] = useState<Source>('novo')
+  const [value, setValue] = useState('')
+  const [home, setHome] = useState('')
+  useEffect(() => {
+    void window.clawos.invoke('projects:home').then(setHome)
+  }, [])
+  const submit = () => {
+    if (source !== 'pasta' && value.trim() && !busy) onCreate(source, value.trim())
+  }
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <div className="flex gap-1" role="tablist" aria-label="Origem do projeto">
+        {SOURCES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            role="tab"
+            aria-selected={source === s.id}
+            onClick={() => {
+              setSource(s.id)
+              setValue('')
+            }}
+            className={cn(
+              'flex-1 rounded-md px-2 py-1.5 text-sm transition-colors',
+              source === s.id
+                ? 'bg-accent font-medium'
+                : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+            )}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">{SOURCES.find((s) => s.id === source)!.hint}</p>
+      {source === 'pasta' ? (
+        <Button variant="outline" onClick={onChoose}>
+          <FolderOpen /> Escolher pasta…
+        </Button>
+      ) : (
+        <>
+          <div className="flex gap-2">
+            <Input
+              autoFocus
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+              placeholder={
+                source === 'novo' ? 'Nome do projeto' : 'https://github.com/usuario/repositorio.git'
+              }
+              spellCheck={false}
+              aria-label={source === 'novo' ? 'Nome do projeto' : 'Link do repositório'}
+            />
+            <Button disabled={busy || !value.trim()} onClick={submit}>
+              {busy ? <Loader2 className="animate-spin" /> : <FolderPlus />}
+              {source === 'novo' ? 'Criar' : busy ? 'Clonando…' : 'Clonar'}
+            </Button>
+          </div>
+          {home && (
+            <p className="truncate font-mono text-[11px] text-muted-foreground" title={home}>
+              Vai ficar em {home.replace(/\.nosync$/, '')}/
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
 function ProjectStep({
   inspection,
   name,
   color,
   onChoose,
+  onCreate,
+  busy,
   onName,
   onColor,
 }: {
@@ -344,6 +459,8 @@ function ProjectStep({
   name: string
   color: string
   onChoose: () => void
+  onCreate: (kind: 'novo' | 'git', value: string) => void
+  busy: boolean
   onName: (name: string) => void
   onColor: (color: string) => void
 }) {
@@ -374,17 +491,7 @@ function ProjectStep({
             </Button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={onChoose}
-            className="flex w-full flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-          >
-            <FolderPlus className="size-6" />
-            Escolher pasta…
-            <span className="text-xs">
-              Uma pasta existente com o seu código, ou crie uma nova pelo seletor.
-            </span>
-          </button>
+          <ProjectSource onChoose={onChoose} onCreate={onCreate} busy={busy} />
         )}
         {inspection?.alreadyAdded && (
           <p className="text-xs text-amber-600 dark:text-amber-400">

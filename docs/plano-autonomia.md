@@ -266,6 +266,13 @@ O workspace deixa de ser "projetos com vários chats" e passa a ser uma empresa:
 
 ---
 
+## Pasta padrão dos projetos (2026-11-30)
+
+- Pasta padrão em [projectsHome.ts](../src/main/projects/projectsHome.ts): `Documentos/Clawos.nosync` no macOS, com o atalho `Documentos/Clawos` (fora da sincronização do iCloud); `Documentos/Clawos` nos outros sistemas. Ajustável em Configurações.
+- Assistente de novo projeto com três origens: nome (cria a pasta), link do Git (clona) ou pasta existente.
+- Ferramenta `create_project` do maestro, com autorização em Decisões. Isto adianta a maior parte da fase 7.
+- Verificado com o Claude: o maestro criou um projeto novo, com autorização, e entregou o primeiro pedido ao gerente.
+
 ## Fase 7 — Projeto novo a partir de uma frase
 
 - Ferramentas novas: `create_project` (pasta, git, `project.yaml`), `enable_mcp` (escolhe entre as conexões globais), mais as das fases 1 e 2.

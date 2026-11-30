@@ -9,6 +9,7 @@ import { CLAWOS_MCP_NAME, clawosTools, type SessionContextInfo } from './clawos/
 import { CpanelClient, type CpanelCredentials } from './cpanel/CpanelClient'
 import { cpanelTools } from './cpanel/cpanelTools'
 import { OrgManager } from './org/OrgManager'
+import { cloneProject, createProjectFolder, ensureProjectsHome } from './projects/projectsHome'
 import { orgTools } from './org/orgTools'
 import { getDb } from './db'
 import { LayoutRepo } from './layouts/LayoutRepo'
@@ -93,6 +94,12 @@ export function initServices(): Services {
   }
   const secrets = new SecretStore(db, cipher)
   const sharedMcps = new SharedMcpStore(db, cipher)
+  // A pasta padrão dos projetos existe desde a primeira abertura do app.
+  try {
+    ensureProjectsHome(projects.home())
+  } catch {
+    // Sem permissão em Documentos: a pasta é criada quando o primeiro projeto for feito.
+  }
   const sessionRepo = new SessionRepo(db)
   const tasks = new TaskRepo(db)
 
@@ -156,6 +163,7 @@ export function initServices(): Services {
       pause: (projectId, paused) => org.pause(projectId, paused),
       stop: (projectId) => org.stop(projectId),
       findProject: (ref) => org.findProject(ref),
+      createProject: (name, gitUrl) => org.createProject(name, gitUrl),
     },
     caller: (id) => {
       const { summary } = sessionRepo.get(id)
@@ -200,6 +208,11 @@ export function initServices(): Services {
     repo: sessionRepo,
     dataDir: app.getPath('userData'),
     changed: () => sendToAll('org:changed', {}),
+    createFolder: (name, gitUrl) =>
+      gitUrl
+        ? cloneProject(projects.home(), gitUrl, name)
+        : createProjectFolder(projects.home(), name),
+    projectsChanged: () => sendToAll('projects:changed', {}),
   })
   services = {
     org,

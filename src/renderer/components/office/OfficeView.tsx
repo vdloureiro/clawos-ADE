@@ -205,6 +205,18 @@ const MIN_ZOOM = 0.35
 const MAX_ZOOM = 2.5
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 
+/**
+ * Distância entre os pontos do canvas, em px de tela, para um zoom. A malha tem 24px em
+ * 100% e muda de escala em potências de dois, então o passo fica sempre entre 17 e 34px
+ * e os pontos continuam alinhados ao desenho.
+ */
+export function dotStep(zoom: number): number {
+  let step = 24 * zoom
+  while (step < 17) step *= 2
+  while (step >= 34) step /= 2
+  return step
+}
+
 /** Roda de mouse (passos fixos) em vez de trackpad (rolagem contínua, que move o canvas). */
 function isMouseWheel(e: WheelEvent): boolean {
   const raw = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0
@@ -347,10 +359,11 @@ function PanZoomCanvas({
       onDoubleClick={(e) => {
         if (e.target === e.currentTarget) fit()
       }}
-      // O pontilhado acompanha o movimento e o zoom, como o papel de um canvas.
+      // O pontilhado acompanha o movimento; no zoom, a malha dobra ou divide o passo para
+      // os pontos ficarem sempre a uma distância parecida na tela (nem colados, nem ralos).
       style={{
         backgroundPosition: `${view.x}px ${view.y}px, 0 0`,
-        backgroundSize: `${24 * view.z}px ${24 * view.z}px, auto`,
+        backgroundSize: `${dotStep(view.z)}px ${dotStep(view.z)}px, auto`,
       }}
     >
       <div

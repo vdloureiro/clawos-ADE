@@ -19,6 +19,7 @@ export interface OrgToolDeps {
     | 'pause'
     | 'stop'
     | 'findProject'
+    | 'createProject'
   >
   /** Papel e projeto da sessão que está chamando. */
   caller: (sessionId: string) => { role: SessionRole | null; projectId: string }
@@ -113,6 +114,40 @@ export function orgTools(deps: OrgToolDeps): { maestro: ClawosTool[]; manager: C
         return args['paused']
           ? `Projeto "${project.name}" pausado.`
           : `Projeto "${project.name}" retomado.`
+      },
+    },
+    {
+      name: 'create_project',
+      description:
+        'Cria um projeto novo no Clawos: a pasta (na pasta padrão dos projetos) ou o clone de um repositório, já com a equipe pronta para receber pedidos. Use quando o usuário pedir, ou quando um pedido não couber em nenhum projeto existente. O Clawos pede a autorização do usuário antes de criar.',
+      input: {
+        name: z.string().describe('Nome do projeto, curto e claro'),
+        git_url: z
+          .string()
+          .optional()
+          .describe('Link do repositório a clonar, se o projeto já existe no Git'),
+        reason: z
+          .string()
+          .describe('Por que vale criar este projeto, em uma frase, para o usuário'),
+      },
+      run: async (args, caller) => {
+        const name = (args['name'] as string).trim()
+        const gitUrl = (args['git_url'] as string | undefined)?.trim() || undefined
+        const answer = await deps.askUser(caller.sessionId, {
+          question: `Criar o projeto "${name}"?`,
+          context:
+            `${args['reason'] as string}\n` +
+            (gitUrl
+              ? `O repositório ${gitUrl} será clonado para a pasta do Clawos.`
+              : 'Uma pasta nova será criada na pasta do Clawos.'),
+          options: ['Criar projeto', 'Não criar'],
+        })
+        if (answer !== 'Criar projeto')
+          return answer === null || answer === 'Não criar'
+            ? `O usuário não autorizou criar o projeto "${name}".`
+            : `O usuário respondeu: ${answer}\nAjuste e, se fizer sentido, proponha de novo.`
+        const project = await deps.org.createProject(name, gitUrl)
+        return `Projeto "${project.name}" criado em ${project.path}. Use \`delegate\` para entregar o primeiro pedido ao Gerente dele.`
       },
     },
     {

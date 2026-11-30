@@ -37,6 +37,7 @@ import { installSkill } from '../skills/installSkill'
 import { getServices, sendToAll } from '../services'
 import { CPANEL_SECRETS, cpanelCredentials } from '../services'
 import { CpanelClient } from '../cpanel/CpanelClient'
+import { cloneProject, createProjectFolder, moveIntoHome } from '../projects/projectsHome'
 import { taskPrompt } from '../tasks/TaskRepo'
 import { killTerminal, openTerminal, resizeTerminal, writeTerminal } from '../terminals/terminals'
 
@@ -240,6 +241,15 @@ export function registerIpcHandlers(): void {
     return folder ? projects.add(folder) : null
   })
   handle('projects:inspect', (path) => projects.inspect(path))
+  handle('projects:home', () => projects.home())
+  handle('projects:setHome', (path) => projects.setHome(path))
+  handle('projects:newFolder', (name) => createProjectFolder(projects.home(), name))
+  handle('projects:clone', (url, name) => cloneProject(projects.home(), url, name))
+  handle('projects:moveHome', (id) => {
+    // As conversas são encerradas antes de a pasta mudar de lugar (religam ao reabrir).
+    for (const session of sessions.list(id)) if (session.live) sessions.stop(session.id)
+    return sessions.relocateProject(id, moveIntoHome(projects.home(), projects.get(id).path))
+  })
   handle('projects:create', (input) =>
     projects.create(input, (id, name, value) => secrets.set(id, name, value)),
   )

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- **Pasta padrão dos projetos**: o Clawos passa a ter uma pasta própria para os projetos (`Documentos/Clawos`; no Mac, fora da sincronização do iCloud). Ela é criada na primeira abertura e pode ser trocada em Configurações → Pasta dos projetos.
+- **Projeto novo sem escolher pasta**: no assistente, basta o nome ("Projeto novo") ou o link do repositório ("Do Git", o Clawos clona). "Pasta existente" continua disponível.
+- **O maestro cria projetos**: quando você pede, ou quando um pedido não cabe em nenhum projeto, ele propõe criar um; a autorização chega em Decisões. O projeto nasce autônomo com limites, com o gerente pronto.
+- **Escritório**: o pontilhado do canvas mantém a mesma distância na tela em qualquer zoom e ficou mais discreto.
+
 ## 0.16.0
 
 - **Pausar, retomar e encerrar**: na tela do maestro, cada projeto ganhou botões de pausar (interrompe os agentes e segura as filas; ao retomar, continuam de onde pararam) e de encerrar o trabalho em andamento. "Pausar tudo" vale para todos os projetos. Também dá para pedir ao maestro.

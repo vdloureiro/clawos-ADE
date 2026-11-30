@@ -3,6 +3,7 @@ import { AgentStatusList } from '@/components/agents/AgentStatusList'
 import { Modal } from '@/components/ui/modal'
 import { SharedMcpSettings } from '@/components/mcp/SharedMcpSettings'
 import { CpanelSettings } from './CpanelSettings'
+import { ProjectsHomeSettings } from './ProjectsHomeSettings'
 import { RemoteAccessSettings } from '@/components/remote/RemoteAccessSettings'
 import { isRemote } from '@/lib/platform'
 import { SHORTCUTS } from '@/app/commands'
@@ -22,6 +23,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
     <Modal title="Configurações" onClose={onClose} className="max-w-2xl">
       <div className="space-y-6 p-4">
         <AgentStatusList />
+        <ProjectsHomeSettings />
         <SharedMcpSettings />
         <CpanelSettings />
         {!isRemote() && <RemoteAccessSettings />}

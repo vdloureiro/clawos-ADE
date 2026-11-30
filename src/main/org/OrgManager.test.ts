@@ -24,6 +24,7 @@ function setup() {
   const cancelled: string[] = []
   const cleared: string[] = []
   const flushes: number[] = []
+  const created: { name: string; gitUrl?: string }[] = []
   const clock = { now: 1_000_000, timers: [] as { at: number; fn: () => void }[] }
   let n = 0
   // Sessões de mentira: criam a linha no banco e registram o que foi entregue.
@@ -57,6 +58,10 @@ function setup() {
     sessions,
     repo,
     dataDir: mkdtempSync(join(tmpdir(), 'clawos-data-')),
+    createFolder: (name, gitUrl) => {
+      created.push({ name, gitUrl })
+      return Promise.resolve(mkdtempSync(join(tmpdir(), 'clawos-novo-')))
+    },
     now: () => clock.now,
     schedule: (fn, ms) => {
       const timer = { at: clock.now + ms, fn }
@@ -81,6 +86,7 @@ function setup() {
     cleared,
     flushes,
     clock,
+    created,
   }
 }
 
@@ -283,6 +289,53 @@ describe('teto do time', () => {
     answer = 'Permitir'
     expect(await run('Revisor')).toMatch(/Tarefa entregue/)
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe('criar projetos', () => {
+  it('o maestro cria o projeto só com a autorização do usuário', async () => {
+    const { org, projects, created } = setup()
+    let answer: string | null = 'Não criar'
+    const asked: { question: string; context?: string }[] = []
+    const tools = orgTools({
+      org,
+      caller: () => ({ role: 'maestro', projectId: MAESTRO_PROJECT }),
+      askUser: (_id, q) => {
+        asked.push(q)
+        return Promise.resolve(answer)
+      },
+    })
+    const create = tools.maestro.find((t) => t.name === 'create_project')!
+    const run = (args: Record<string, unknown>) =>
+      Promise.resolve(create.run(args, { sessionId: 'm' }))
+
+    expect(await run({ name: 'Site Novo', reason: 'Pedido não cabe em nenhum projeto' })).toMatch(
+      /não autorizou/,
+    )
+    expect(created).toEqual([])
+    expect(asked[0]!.question).toBe('Criar o projeto "Site Novo"?')
+
+    answer = 'Criar projeto'
+    const text = await run({
+      name: 'Site Novo',
+      git_url: 'https://github.com/a/site.git',
+      reason: 'x',
+    })
+    expect(text).toMatch(/Projeto "Site Novo" criado/)
+    expect(created).toEqual([{ name: 'Site Novo', gitUrl: 'https://github.com/a/site.git' }])
+    expect(asked[1]!.context).toContain('será clonado')
+    const project = projects.list().find((p) => p.name === 'Site Novo')!
+    // Nasce autônomo com limites, pronto para o gerente trabalhar sem pedir a cada passo.
+    expect(projects.readConfig(project.path).config.autonomy).toEqual({ level: 'limited' })
+    // E já dá para delegar.
+    expect(await org.delegate('Site Novo', 'Montar a home')).toMatch(
+      /Gerente do projeto "Site Novo"/,
+    )
+  })
+
+  it('não cria projeto com nome repetido', async () => {
+    const { org } = setup()
+    await expect(org.createProject('loja')).rejects.toThrow(/Já existe um projeto chamado "Loja"/)
   })
 })
 
