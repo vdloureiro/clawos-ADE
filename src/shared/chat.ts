@@ -1,4 +1,6 @@
 import type {
+  SecretOutcome,
+  SecretScope,
   PermissionOptionView,
   PlanEntryView,
   SessionConfigOption,
@@ -22,6 +24,17 @@ export type ChatItem =
       options: PermissionOptionView[]
       /** `undefined` = aguardando; `null` = cancelado; string = opção escolhida. */
       resolution?: string | null
+    }
+  | {
+      /** Pedido de chave pelo campo seguro. Guarda só o nome: o valor fica no cofre. */
+      kind: 'secret'
+      id: string
+      name: string
+      reason: string
+      where?: string
+      /** `undefined` = aguardando o usuário. */
+      outcome?: SecretOutcome
+      scope?: SecretScope
     }
   | { kind: 'plan'; id: string; entries: PlanEntryView[] }
   | { kind: 'notice'; id: string; text: string }
@@ -122,6 +135,34 @@ export function applyEvent(state: ChatState, event: SessionEvent): ChatState {
       return {
         ...state,
         items: replaceAt(state.items, index, { ...item, resolution: event.optionId }),
+      }
+    }
+
+    case 'secret_request':
+      return {
+        ...state,
+        items: [
+          ...state.items,
+          {
+            kind: 'secret',
+            id: event.requestId,
+            name: event.name,
+            reason: event.reason,
+            where: event.where,
+          },
+        ],
+      }
+    case 'secret_resolved': {
+      const index = state.items.findIndex((i) => i.kind === 'secret' && i.id === event.requestId)
+      const item = state.items[index]
+      if (!item || item.kind !== 'secret') return state
+      return {
+        ...state,
+        items: replaceAt(state.items, index, {
+          ...item,
+          outcome: event.outcome,
+          scope: event.scope,
+        }),
       }
     }
 

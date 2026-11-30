@@ -76,6 +76,29 @@ describe('applyEvent', () => {
     expect(state.items[0]).toMatchObject({ kind: 'permission', resolution: 'allow' })
   })
 
+  it('pedido de chave guarda só o nome e registra o desfecho', () => {
+    const pending = run({
+      type: 'secret_request',
+      requestId: 'k1',
+      name: 'API_KEY',
+      reason: 'Enviar e-mails',
+    })
+    expect(pending.items[0]).toEqual({
+      kind: 'secret',
+      id: 'k1',
+      name: 'API_KEY',
+      reason: 'Enviar e-mails',
+      where: undefined,
+    })
+    const saved = applyEvent(pending, {
+      type: 'secret_resolved',
+      requestId: 'k1',
+      outcome: 'saved',
+      scope: 'global',
+    })
+    expect(saved.items[0]).toMatchObject({ kind: 'secret', outcome: 'saved', scope: 'global' })
+  })
+
   it('mantém um único plano atualizado', () => {
     const state = run(
       { type: 'plan', entries: [{ content: 'a', status: 'pending', priority: 'high' }] },

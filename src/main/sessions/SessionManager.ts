@@ -13,12 +13,16 @@ import type {
   SessionMode,
   SessionSummary,
   WorktreeDiff,
+  SecretScope,
 } from '@shared/types'
 import { AgentSession } from '../agents/AgentSession'
 import { carryClaudeHistory } from '../agents/claudeHistory'
 import { getAgent, type GlobalMcp } from '../agents/registry'
+import { ENV_NAME, writeEnvFile } from '../clawos/envFile'
+import { CLAWOS_MCP_NAME, type SecretRequest, type SecretRequestResult } from '../clawos/tools'
 import { compile, type CompiledSession } from '../compiler/ConfigCompiler'
 import { materialize } from '../compiler/materialize'
+import type { McpServerConfig } from '@shared/project'
 import type { ProjectManager } from '../projects/ProjectManager'
 import type { SharedMcpStore } from '../mcp/SharedMcpStore'
 import type { SecretStore } from '../secrets/SecretStore'
@@ -51,6 +55,11 @@ export interface SessionManagerDeps {
   sharedMcps: SharedMcpStore
   /** MCPs globais do usuário no agente (o compilador os desliga na sessão). */
   globalMcps: (agentId: AgentId) => Promise<GlobalMcp[]>
+  /** MCP interno do Clawos (ferramentas do app para o agente), um token por sessão. */
+  clawosMcp?: {
+    configFor: (sessionId: string) => Promise<McpServerConfig>
+    revoke: (sessionId: string) => void
+  }
 }
 
 const NEW_TITLE = 'Nova conversa'
@@ -107,7 +116,14 @@ export class SessionManager {
     const existing = this.live.get(id)
     if (existing) return existing.chat
     const { summary, acpSessionId, config } = this.deps.repo.get(id)
-    const items = this.deps.repo.loadItems(id)
+    // Pedido de chave que ficou aberto quando o app fechou: ninguém mais espera por ele.
+    const items = this.deps.repo
+      .loadItems(id)
+      .map((item) =>
+        item.kind === 'secret' && item.outcome === undefined
+          ? { ...item, outcome: 'cancelled' as const }
+          : item,
+      )
     this.startAgent(summary, acpSessionId, items, config)
     this.changed(summary.projectId)
     return this.live.get(id)!.chat
@@ -179,10 +195,12 @@ export class SessionManager {
   stop(id: string): void {
     const live = this.live.get(id)
     if (!live) return
+    this.cancelSecrets(id)
     live.agent?.close()
     this.flush(id)
     this.live.delete(id)
     this.edits.forget(id)
+    this.deps.clawosMcp?.revoke(id)
     this.changed(live.chat.info.projectId)
   }
 
@@ -191,11 +209,13 @@ export class SessionManager {
     const stored = this.deps.repo.get(id)
     const live = this.live.get(id)
     if (live) {
+      this.cancelSecrets(id)
       live.agent?.close()
       if (live.saveTimer) clearTimeout(live.saveTimer)
       this.live.delete(id)
     }
     this.edits.forget(id)
+    this.deps.clawosMcp?.revoke(id)
     this.pendingPrompts.delete(id)
     if (stored.worktree) await this.deps.worktrees.discard(stored.projectPath, stored.worktree)
     this.deps.repo.delete(id)
@@ -259,6 +279,96 @@ export class SessionManager {
   /** Grava agora o histórico de todas as conversas abertas (ex.: o Mac vai desligar). */
   flushAll(): void {
     for (const id of this.live.keys()) this.flush(id)
+  }
+
+  // -------------------------------------------------------------------------
+  // Campo seguro para chaves
+
+  private readonly pendingSecrets = new Map<
+    string,
+    { sessionId: string; name: string; resolve: (result: SecretRequestResult) => void }
+  >()
+
+  /** Valor de uma variável do cofre para a sessão: a do projeto vence a global. */
+  private secretFor(projectId: string, name: string): string | null {
+    return this.deps.secrets.get(projectId, name) ?? this.deps.sharedMcps.secret(name)
+  }
+
+  /**
+   * O agente precisa de uma chave: mostra o campo seguro no chat e espera a resposta.
+   * O valor vai do campo direto para o cofre — não entra em evento nem no histórico.
+   */
+  requestSecret(id: string, request: SecretRequest): Promise<SecretRequestResult> {
+    const live = this.live.get(id)
+    if (!live) throw new Error('A sessão não está ativa.')
+    if (!ENV_NAME.test(request.name)) throw new Error(`Nome de variável inválido: ${request.name}`)
+    if (!request.replace && this.secretFor(live.chat.info.projectId, request.name) !== null)
+      return Promise.resolve({ outcome: 'exists' })
+    const requestId = randomUUID()
+    return new Promise((resolve) => {
+      this.pendingSecrets.set(requestId, { sessionId: id, name: request.name, resolve })
+      this.handleEvent(id, {
+        type: 'secret_request',
+        requestId,
+        name: request.name,
+        reason: request.reason,
+        where: request.where,
+      })
+      this.handleEvent(id, { type: 'status_change', status: 'awaiting_permission' })
+      this.deps.notify(live.chat.info, 'permission', `Chave necessária: ${request.name}`)
+    })
+  }
+
+  /** Resposta do campo seguro. `value` null = o usuário pulou. */
+  provideSecret(id: string, requestId: string, value: string | null, scope: SecretScope): void {
+    const pending = this.pendingSecrets.get(requestId)
+    const live = this.live.get(id)
+    const item = live?.chat.items.find((i) => i.kind === 'secret' && i.id === requestId)
+    const name = pending?.name ?? (item?.kind === 'secret' ? item.name : null)
+    if (!name) throw new Error('Pedido de chave não encontrado.')
+    const clean = value?.trim() ?? ''
+    if (clean) {
+      const projectId = this.deps.repo.get(id).summary.projectId
+      if (scope === 'global') this.deps.sharedMcps.setSecret(name, clean)
+      else this.deps.secrets.set(projectId, name, clean)
+    }
+    const result: SecretRequestResult = clean ? { outcome: 'saved', scope } : { outcome: 'skipped' }
+    this.pendingSecrets.delete(requestId)
+    if (live) {
+      this.handleEvent(id, { type: 'secret_resolved', requestId, ...result })
+      // O agente estava parado esperando a ferramenta; volta a trabalhar.
+      if (pending && live.chat.status === 'awaiting_permission')
+        this.handleEvent(id, { type: 'status_change', status: 'working' })
+    }
+    pending?.resolve(result)
+  }
+
+  /** Conversa fechando: quem esperava uma chave recebe "cancelado". */
+  private cancelSecrets(id: string): void {
+    for (const [requestId, pending] of this.pendingSecrets) {
+      if (pending.sessionId !== id) continue
+      this.pendingSecrets.delete(requestId)
+      if (this.live.has(id))
+        this.handleEvent(id, { type: 'secret_resolved', requestId, outcome: 'cancelled' })
+      pending.resolve({ outcome: 'cancelled' })
+    }
+  }
+
+  /** Grava variáveis do cofre num .env da pasta da conversa (os valores não saem daqui). */
+  writeEnvFile(id: string, file: string, variables: Record<string, string>) {
+    const { summary } = this.deps.repo.get(id)
+    const values: Record<string, string> = {}
+    const missing: string[] = []
+    for (const [envName, secretName] of Object.entries(variables)) {
+      const value = this.secretFor(summary.projectId, secretName)
+      if (value === null) missing.push(secretName)
+      else values[envName] = value
+    }
+    if (missing.length > 0)
+      throw new Error(
+        `Variáveis que ainda não estão no cofre: ${missing.join(', ')}. Peça com request_secret.`,
+      )
+    return writeEnvFile(summary.cwd, file, values)
   }
 
   stopAll(): void {
@@ -329,9 +439,15 @@ export class SessionManager {
     // MCPs ativos em todos os projetos (Configurações do Clawos) entram junto com os do
     // projeto; o do projeto vence se o nome repetir, e o projeto pode desligar um global.
     const shared = this.deps.sharedMcps.forProject(project.id, projectConfig.mcpServers)
+    // O MCP do próprio Clawos entra por último: o nome é reservado e vence qualquer outro.
+    const internal = await this.deps.clawosMcp?.configFor(summary.id)
     const config = {
       ...projectConfig,
-      mcpServers: { ...shared, ...projectConfig.mcpServers },
+      mcpServers: {
+        ...shared,
+        ...projectConfig.mcpServers,
+        ...(internal && { [CLAWOS_MCP_NAME]: internal }),
+      },
     }
     const compiled = compile({
       agentId: summary.agentId,

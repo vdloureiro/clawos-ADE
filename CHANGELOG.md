@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- **Campo seguro para chaves**: quando o agente precisa de uma chave, token ou senha, aparece um cartão no chat com um campo protegido. O valor vai direto para o cofre do Clawos (criptografado), só neste projeto ou em todos; ele não entra na conversa nem no histórico, e o agente fica sabendo só o nome da variável. O agente grava a chave no `.env` do projeto sem ver o valor, e o arquivo entra no `.gitignore` sozinho.
+- **Ferramentas do Clawos para os agentes**: toda conversa passa a ter o MCP interno `clawos`, o canal por onde o agente pede coisas ao app. Primeiras ferramentas: `clawos_info` (projeto, pasta, MCPs, nomes das variáveis e tarefas abertas), `request_secret` e `write_env_file`. Cada conversa tem um token próprio e o servidor só atende a própria máquina.
+- Primeira etapa do plano de autonomia (docs/plano-autonomia.md).
+
 ## 0.9.1
 
 - **Desempenho com muitos agentes e painéis**: o histórico em andamento era regravado inteiro no banco a cada segundo, por agente; agora só o que mudou é gravado. Os eventos de streaming são aplicados em lotes (a tela atualiza no máximo ~25×/s, não a cada pedaço de texto), painéis escondidos (abas inativas, outros projetos, Mesa fechada) ficam congelados e atualizam ao reaparecer, só a mensagem que está mudando é redesenhada, e mensagens fora da tela não entram no layout — o que alivia também redimensionar e arrastar painéis com conversas longas.

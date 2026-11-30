@@ -355,6 +355,9 @@ export function registerIpcHandlers(): void {
   handle('session:prompt', (id, text, attachments) => sessions.prompt(id, text, attachments))
   handle('session:cancel', (id) => sessions.cancel(id))
   handle('session:setConfig', (id, configId, value) => sessions.setConfig(id, configId, value))
+  handle('session:secret', (id, requestId, value, scope) =>
+    sessions.provideSecret(id, requestId, value, scope),
+  )
   handle('session:permission', (id, requestId, optionId) =>
     sessions.respondPermission(id, requestId, optionId),
   )

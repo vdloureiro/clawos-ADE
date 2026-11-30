@@ -27,6 +27,7 @@ import type {
   TaskPatch,
   NewTaskInput,
   WorktreeDiff,
+  SecretScope,
 } from './types'
 
 export interface AppInfo {
@@ -201,6 +202,14 @@ export interface InvokeChannels {
   }
   'session:permission': {
     args: [sessionId: string, requestId: string, optionId: string | null]
+    result: void
+  }
+  /**
+   * Resposta do campo seguro: `value` vai direto para o cofre (nunca para o histórico);
+   * `null` = o usuário pulou.
+   */
+  'session:secret': {
+    args: [sessionId: string, requestId: string, value: string | null, scope: SecretScope]
     result: void
   }
   'session:rename': { args: [sessionId: string, title: string]; result: void }

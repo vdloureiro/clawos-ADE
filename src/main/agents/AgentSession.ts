@@ -1,3 +1,4 @@
+import { isClawosToolCall } from '../clawos/tools'
 import { readFileRetrying } from '../fs/readRetry'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -349,6 +350,13 @@ export class AgentSession {
         }
       })
       .onRequest(acp.methods.client.session.requestPermission, async (ctx) => {
+        // Ferramentas do próprio Clawos não passam pelo "Permitir?" (veja isClawosToolCall).
+        if (isClawosToolCall(ctx.params.toolCall.title)) {
+          const allow =
+            ctx.params.options.find((o) => o.kind === 'allow_once') ??
+            ctx.params.options.find((o) => o.kind.startsWith('allow'))
+          if (allow) return { outcome: { outcome: 'selected', optionId: allow.optionId } }
+        }
         const requestId = randomUUID()
         const optionId = await new Promise<string | null>((resolve) => {
           this.pendingPermissions.set(requestId, resolve)

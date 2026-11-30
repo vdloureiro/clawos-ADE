@@ -16,6 +16,7 @@ import { McpSessionDialog } from './McpSessionDialog'
 import { PermissionsDialog } from './PermissionsDialog'
 import { MessageActions, PinnedBanner } from './MessageActions'
 import { PermissionCard } from './PermissionCard'
+import { SecretCard } from './SecretCard'
 import { PlanView } from './PlanView'
 import { ThoughtBlock } from './ThoughtBlock'
 import { WorktreeBar } from './WorktreeBar'
@@ -225,6 +226,7 @@ export function ChatPanel({
                 >
                   <ChatItemView
                     item={item}
+                    sessionId={sessionId}
                     // Só o último item depende de "trabalhando"; os outros não re-renderizam.
                     active={working && index === allItems.length - 1}
                     cwd={info.cwd}
@@ -313,11 +315,13 @@ export function ChatPanel({
 /** Memoizado: durante o streaming só a mensagem que está mudando re-renderiza. */
 const ChatItemView = memo(function ChatItemView({
   item,
+  sessionId,
   active,
   cwd,
   onRespond,
 }: {
   item: ChatItem
+  sessionId: string
   /** Último item enquanto o agente trabalha. */
   active: boolean
   cwd: string
@@ -359,6 +363,15 @@ const ChatItemView = memo(function ChatItemView({
         <PermissionCard
           item={{ ...item, title: relativize(item.title, cwd) }}
           onRespond={(optionId) => onRespond(item.id, optionId)}
+        />
+      )
+    case 'secret':
+      return (
+        <SecretCard
+          item={item}
+          onSubmit={(value, scope) =>
+            window.clawos.invoke('session:secret', sessionId, item.id, value, scope)
+          }
         />
       )
     case 'plan':

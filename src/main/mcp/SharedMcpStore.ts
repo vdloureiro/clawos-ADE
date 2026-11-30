@@ -53,6 +53,18 @@ export class SharedMcpStore {
     this.db.prepare('DELETE FROM shared_mcps WHERE name = ?').run(name)
   }
 
+  /** Guarda uma chave que vale para todos os projetos (campo seguro do chat). */
+  setSecret(name: string, value: string): void {
+    if (!this.cipher.isAvailable())
+      throw new Error('Criptografia do sistema indisponível; a chave não foi salva.')
+    this.db
+      .prepare(
+        `INSERT INTO shared_secrets (name, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(name, this.cipher.encrypt(value), Date.now())
+  }
+
   secret(name: string): string | null {
     const row = this.db.prepare('SELECT value FROM shared_secrets WHERE name = ?').get(name) as
       { value: Buffer } | undefined

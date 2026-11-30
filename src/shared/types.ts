@@ -94,6 +94,11 @@ export interface SessionConfigOption {
   options: { value: string; name: string; description?: string }[]
 }
 
+/** `saved`: guardada no cofre. `skipped`: o usuário pulou. `cancelled`: a conversa fechou antes. */
+export type SecretOutcome = 'saved' | 'skipped' | 'cancelled'
+/** Onde a chave fica: só neste projeto ou em todos. */
+export type SecretScope = 'project' | 'global'
+
 /** Valores escolhidos pelo usuário, por categoria (ex.: `{ model: 'sonnet', mode: 'default' }`). */
 export type SessionConfigChoice = Partial<Record<string, string>>
 
@@ -113,6 +118,9 @@ export type SessionEvent =
       options: PermissionOptionView[]
     }
   | { type: 'permission_resolved'; requestId: string; optionId: string | null }
+  /** O agente precisa de uma chave: o chat mostra um campo seguro (o valor nunca vem aqui). */
+  | { type: 'secret_request'; requestId: string; name: string; reason: string; where?: string }
+  | { type: 'secret_resolved'; requestId: string; outcome: SecretOutcome; scope?: SecretScope }
   | { type: 'turn_end'; stopReason: StopReason }
   /** Aviso informativo (ex.: limitações de configuração deste agente). */
   | { type: 'notice'; text: string }

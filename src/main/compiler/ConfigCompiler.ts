@@ -10,6 +10,7 @@ import {
 import { languageInstruction } from '@shared/language'
 import type { AgentId } from '@shared/types'
 import type { GlobalMcp } from '../agents/registry'
+import { CLAWOS_MCP_NAME } from '../clawos/tools'
 
 /**
  * Traduz `project.yaml` para o que cada agente entende, no momento de abrir uma sessão.
@@ -162,7 +163,12 @@ function compileCodex(ctx: CompileContext): CompiledSession {
     if (server.type === 'sse')
       throw new Error(`O Codex não suporta MCP via SSE ("${name}"). Use http ou stdio.`)
     mcp[name] = isRemoteMcp(server)
-      ? { url: server.url, http_headers: server.headers ?? {} }
+      ? {
+          url: server.url,
+          http_headers: server.headers ?? {},
+          // Ferramentas do Clawos esperam o usuário (campo de chave); o padrão é 60 s.
+          ...(name === CLAWOS_MCP_NAME && { tool_timeout_sec: CLAWOS_TOOL_TIMEOUT_SEC }),
+        }
       : { command: server.command, args: server.args ?? [], env: server.env ?? {} }
   }
 
@@ -326,8 +332,22 @@ function customInstructions(
 
 /** Instruções extras do projeto + o idioma das respostas (sempre presente). */
 function systemAppend(ctx: CompileContext, instructions: string | undefined): string {
-  return [instructions, languageInstruction(ctx.config.language)].filter(Boolean).join('\n\n')
+  const clawos = ctx.config.mcpServers?.[CLAWOS_MCP_NAME] ? CLAWOS_INSTRUCTIONS : undefined
+  return [instructions, clawos, languageInstruction(ctx.config.language)]
+    .filter(Boolean)
+    .join('\n\n')
 }
+
+/** Uma hora: tempo para o usuário achar e colar uma chave. */
+export const CLAWOS_TOOL_TIMEOUT_SEC = 3600
+
+/** Como o agente lida com chaves quando o MCP do Clawos está na sessão. */
+export const CLAWOS_INSTRUCTIONS = [
+  'Chaves, tokens e senhas (regras do Clawos):',
+  '- Nunca peça ao usuário para colar uma chave no chat. Use a ferramenta `request_secret` do MCP `clawos`: ela abre um campo seguro e guarda o valor no cofre.',
+  '- Você trabalha só com o NOME da variável. Para o código usar a chave, grave-a com `write_env_file` (o Clawos escreve o valor no .env sem mostrá-lo).',
+  '- Não leia, imprima nem copie valores de chaves: nada de `cat .env`, `printenv`, `env` ou `echo $VARIAVEL`. Para conferir se uma variável existe, use `clawos_info`.',
+].join('\n')
 
 interface SkillLink {
   name: string

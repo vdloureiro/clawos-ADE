@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { app, BrowserWindow, Notification, safeStorage } from 'electron'
 import type { SessionInfo } from '@shared/types'
 import { globalMcps } from './agents/detect'
+import { ClawosMcpServer } from './clawos/ClawosMcpServer'
+import { CLAWOS_MCP_NAME, clawosTools, type SessionContextInfo } from './clawos/tools'
 import { getDb } from './db'
 import { LayoutRepo } from './layouts/LayoutRepo'
 import { broadcast } from './remote/bus'
@@ -68,10 +70,43 @@ export function initServices(): Services {
   }
   const secrets = new SecretStore(db, cipher)
   const sharedMcps = new SharedMcpStore(db, cipher)
+  const sessionRepo = new SessionRepo(db)
+  const tasks = new TaskRepo(db)
+
+  // Contexto que o agente pode consultar pela ferramenta `clawos_info` (nomes, sem valores).
+  const sessionInfo = (sessionId: string): SessionContextInfo => {
+    const { summary } = sessionRepo.get(sessionId)
+    const project = projects.get(summary.projectId)
+    const { config } = projects.readConfig(project.path)
+    const mcps = { ...sharedMcps.forProject(project.id, config.mcpServers), ...config.mcpServers }
+    return {
+      projeto: { nome: project.name, pasta: project.path },
+      sessao: {
+        titulo: summary.title,
+        agente: summary.agentId,
+        pasta: summary.cwd,
+        modo: summary.mode,
+        branch: summary.branch,
+      },
+      mcps: [...Object.keys(mcps), CLAWOS_MCP_NAME],
+      variaveis: { projeto: secrets.names(project.id), global: sharedMcps.secretNames() },
+      tarefasAbertas: tasks.openCounts()[project.id] ?? 0,
+    }
+  }
+  // `sessions` é criado logo abaixo; as ferramentas só rodam depois, com uma conversa aberta.
+  const clawosMcp = new ClawosMcpServer(
+    clawosTools({
+      info: sessionInfo,
+      requestSecret: (id, request) => sessions.requestSecret(id, request),
+      writeEnvFile: (id, file, variables) => sessions.writeEnvFile(id, file, variables),
+    }),
+  )
+
   const sessions = new SessionManager({
     projects,
     secrets,
-    repo: new SessionRepo(db),
+    repo: sessionRepo,
+    clawosMcp,
     generatedRoot: join(app.getPath('userData'), 'generated'),
     npxPrefix: npxPrefixDir(),
     send: sendToAll,
@@ -86,7 +121,7 @@ export function initServices(): Services {
     secrets,
     sessions,
     layouts: new LayoutRepo(db),
-    tasks: new TaskRepo(db),
+    tasks,
     sharedMcps,
     pins: new PinRepo(db),
   }

@@ -186,6 +186,22 @@ describe('ConfigCompiler — Codex', () => {
     ).toMatchObject({ command: 'npx' })
   })
 
+  it('MCP interno do Clawos (HTTP local com token) chega ao Codex com o cabeçalho', () => {
+    const clawos = {
+      type: 'http' as const,
+      url: 'http://127.0.0.1:5123/mcp',
+      headers: { Authorization: 'Bearer tok-sessao' },
+    }
+    const result = compile(ctx({ mcpServers: { clawos } }, { agentId: 'codex' }))
+    expect((codexConfig(result)['mcp_servers'] as Record<string, unknown>)['clawos']).toEqual({
+      url: 'http://127.0.0.1:5123/mcp',
+      http_headers: { Authorization: 'Bearer tok-sessao' },
+      tool_timeout_sec: 3600,
+    })
+    // Com o MCP do Clawos na sessão, o agente recebe as regras de como lidar com chaves.
+    expect(codexConfig(result)['developer_instructions']).toContain('request_secret')
+  })
+
   it('recusa SSE com mensagem clara', () => {
     expect(() =>
       compile(
