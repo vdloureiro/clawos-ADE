@@ -116,8 +116,12 @@ export type SessionEvent =
       toolCallId: string
       title: string
       options: PermissionOptionView[]
+      /** Por que a política de autonomia parou para perguntar (ex.: "Sem volta: …"). */
+      reason?: string
     }
   | { type: 'permission_resolved'; requestId: string; optionId: string | null }
+  /** A política de autonomia aprovou uma ação sem perguntar. */
+  | { type: 'auto_approved'; title: string }
   /** O agente precisa de uma chave: o chat mostra um campo seguro (o valor nunca vem aqui). */
   | { type: 'secret_request'; requestId: string; name: string; reason: string; where?: string }
   | { type: 'secret_resolved'; requestId: string; outcome: SecretOutcome; scope?: SecretScope }

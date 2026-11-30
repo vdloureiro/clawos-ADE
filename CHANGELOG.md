@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- **Autonomia por projeto**: nova aba "Autonomia" nas configurações do projeto, com três níveis. **Supervisionado** (pede autorização, como antes), **Autônomo com limites** (o agente trabalha sozinho e o Clawos só para para pedir aprovação em pagamentos novos, exclusões sem volta e comandos que exporiam chaves, mostrando o motivo) e **Livre**. Projetos novos nascem autônomos com limites; os existentes só mudam quando você escolher.
+- **Definição de pronto**: marque o que precisa ser verdade para uma tarefa estar entregue (testes, build, commit, publicado…). O agente confere antes de dizer que terminou, em vez de parar para perguntar "posso publicar?".
+- **Continuar sozinho**: se o agente parar no meio do trabalho sem informar que terminou, o Clawos manda continuar (até 3 vezes por pedido, ajustável).
+- **Sempre pedir aprovação**: além das regras embutidas, cada projeto pode listar trechos de comando que sempre passam por você.
+
 ## 0.11.0
 
 - **HostGator (cPanel) como conexão global**: em Configurações → HostGator (cPanel), conecte a conta uma vez (servidor, usuário e token de API) e os agentes de qualquer projeto passam a listar domínios, criar caixas de e-mail e redirecionamentos, criar subdomínios e criar ou alterar registros DNS. O token fica no cofre e não é entregue aos agentes. Senhas de e-mail são geradas pelo Clawos e vão direto para o cofre do projeto. Alterações de DNS guardam o valor anterior; apagar uma caixa de e-mail pede aprovação no chat; registros NS e SOA não são alterados.

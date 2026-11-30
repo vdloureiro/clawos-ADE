@@ -40,6 +40,9 @@ export function PermissionCard({
         <ShieldQuestion className="size-4 text-amber-600 dark:text-amber-400" />
         Permitir?
       </div>
+      {item.reason && (
+        <p className="mb-2 text-sm text-amber-700 dark:text-amber-300">{item.reason}</p>
+      )}
       <p className="mb-3 font-mono text-xs break-all text-muted-foreground">{item.title}</p>
       <div className="flex flex-wrap gap-2">
         {item.options.map((option) => (

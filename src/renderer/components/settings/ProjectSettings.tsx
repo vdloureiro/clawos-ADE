@@ -1,3 +1,5 @@
+import { LEVEL_LABEL } from '@shared/autonomy'
+import { AutonomyTab } from './AutonomyTab'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
@@ -35,10 +37,11 @@ import { cn } from '@/lib/utils'
 import { useProjectsStore } from '@/stores/projects'
 import { useUiStore } from '@/stores/ui'
 
-type Tab = 'geral' | 'mcps' | 'skills' | 'segredos'
+type Tab = 'geral' | 'autonomia' | 'mcps' | 'skills' | 'segredos'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'geral', label: 'Geral' },
+  { id: 'autonomia', label: 'Autonomia' },
   { id: 'mcps', label: 'MCPs' },
   { id: 'skills', label: 'Skills' },
   { id: 'segredos', label: 'Segredos' },
@@ -146,6 +149,8 @@ export function ProjectSettings({
             <Loader2 className="size-4 animate-spin" />
           ) : tab === 'geral' ? (
             <GeneralTab project={project} draft={draft} setDraft={setDraft} />
+          ) : tab === 'autonomia' ? (
+            <AutonomyTab draft={draft} setDraft={setDraft} />
           ) : tab === 'mcps' ? (
             <McpTab
               projectId={projectId}
@@ -208,25 +213,34 @@ function GeneralTab({ project, draft, setDraft }: DraftProps & { project: Projec
           onChange={(e) => update((c) => ({ ...c, name: e.target.value || undefined }))}
         />
       </div>
-      <div className="space-y-1">
-        <Label>Permissão padrão das conversas</Label>
-        <select
-          className="h-8 w-full rounded-md border bg-background px-2 text-sm"
-          value={project.permissionDefault ?? ''}
-          onChange={(e) =>
-            void useProjectsStore.getState().update(project.id, {
-              permissionDefault: (e.target.value || null) as PermissionDefault | null,
-            })
-          }
-        >
-          <option value="auto">Automático — não pede autorização</option>
-          <option value="ask">Pedir autorização antes de agir</option>
-          <option value="">Seguir a última escolha feita no chat</option>
-        </select>
-        <p className="text-[11px] text-muted-foreground">
-          Vale para conversas novas (salva na hora). Cada conversa pode trocar pela barra do chat.
-        </p>
-      </div>
+      {draft.autonomy?.level ? (
+        <div className="space-y-1">
+          <Label>Permissão padrão das conversas</Label>
+          <p className="rounded-md border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
+            Definida pela aba Autonomia: {LEVEL_LABEL[draft.autonomy.level].name}.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-1">
+          <Label>Permissão padrão das conversas</Label>
+          <select
+            className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+            value={project.permissionDefault ?? ''}
+            onChange={(e) =>
+              void useProjectsStore.getState().update(project.id, {
+                permissionDefault: (e.target.value || null) as PermissionDefault | null,
+              })
+            }
+          >
+            <option value="auto">Automático — não pede autorização</option>
+            <option value="ask">Pedir autorização antes de agir</option>
+            <option value="">Seguir a última escolha feita no chat</option>
+          </select>
+          <p className="text-[11px] text-muted-foreground">
+            Vale para conversas novas (salva na hora). Cada conversa pode trocar pela barra do chat.
+          </p>
+        </div>
+      )}
       <div className="space-y-1">
         <Label>Idioma das respostas</Label>
         <select

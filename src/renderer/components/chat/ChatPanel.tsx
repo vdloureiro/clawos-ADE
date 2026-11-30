@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Folder, GitBranch, Loader2, RotateCcw, Square } from 'lucide-react'
+import { Folder, GitBranch, Loader2, RotateCcw, Square, Zap } from 'lucide-react'
 import { AGENT_META } from '@shared/agents'
 import type { PinnedMessage, SessionStatus } from '@shared/types'
 import { AgentIcon } from '@/components/agents/AgentIcon'
@@ -191,6 +191,15 @@ export function ChatPanel({
               )}
             </div>
           </div>
+          {(chat.autoApproved ?? 0) > 0 && (
+            <span
+              className="flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground"
+              title="Ações que a política de autonomia do projeto aprovou sem perguntar nesta conversa. O que é sensível (pagamento novo, exclusão sem volta) continua pedindo aprovação."
+            >
+              <Zap className="size-3 text-emerald-600 dark:text-emerald-400" />
+              {chat.autoApproved} automática{chat.autoApproved === 1 ? '' : 's'}
+            </span>
+          )}
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className={cn('size-2 rounded-full', STATUS[status].className)} />
             {STATUS[status].label}

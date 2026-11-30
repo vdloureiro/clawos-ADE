@@ -14,12 +14,24 @@ import type {
   SessionSummary,
   WorktreeDiff,
   SecretScope,
+  PermissionDefault,
 } from '@shared/types'
 import { AgentSession } from '../agents/AgentSession'
 import { carryClaudeHistory } from '../agents/claudeHistory'
 import { getAgent, type GlobalMcp } from '../agents/registry'
+import {
+  classifyAction,
+  continuationDecision,
+  continuationPrompt,
+  type AutonomyConfig,
+} from '@shared/autonomy'
 import { ENV_NAME, writeEnvFile } from '../clawos/envFile'
-import { CLAWOS_MCP_NAME, type SecretRequest, type SecretRequestResult } from '../clawos/tools'
+import {
+  CLAWOS_MCP_NAME,
+  type SecretRequest,
+  type SecretRequestResult,
+  type StatusReport,
+} from '../clawos/tools'
 import { compile, type CompiledSession } from '../compiler/ConfigCompiler'
 import { materialize } from '../compiler/materialize'
 import type { McpServerConfig } from '@shared/project'
@@ -34,7 +46,16 @@ interface LiveSession {
   agent: AgentSession | null
   chat: ChatState
   saveTimer: NodeJS.Timeout | null
+  /** O turno atual mexeu em algo (editou, executou) e informou o estado ao final? */
+  turn: { worked: boolean; reported: boolean }
+  /** Continuações automáticas seguidas desde a última mensagem do usuário. */
+  continuations: number
+  /** A próxima mensagem "do usuário" é uma continuação automática do Clawos. */
+  autoPrompt: boolean
 }
+
+/** Tipos de ferramenta que contam como trabalho (uma pergunta respondida não conta). */
+const WORK_KINDS = new Set(['edit', 'execute', 'delete', 'move'])
 
 export interface SessionManagerDeps {
   projects: ProjectManager
@@ -448,7 +469,15 @@ export class SessionManager {
     // Conversa nova (ou anterior a esta opção) herda a última escolha feita com o agente;
     // a permissão padrão do projeto, se houver, vale para o modo. O que foi escolhido
     // dentro da própria conversa sempre prevalece.
-    const permission = this.deps.projects.get(summary.projectId).permissionDefault
+    // A política de autonomia do projeto, quando definida, decide o modo: "autônomo com
+    // limites" roda pedindo permissão para o Clawos poder barrar o que é sensível (ele
+    // aprova o resto na hora); "livre" não pede nada. Sem política, vale o padrão antigo.
+    const level = this.autonomyOf(summary.projectId)?.level
+    const permission: PermissionDefault | null = level
+      ? level === 'free'
+        ? 'auto'
+        : 'ask'
+      : this.deps.projects.get(summary.projectId).permissionDefault
     const projectMode = permission ? getAgent(summary.agentId).permissionModes?.[permission] : null
     const choice = {
       ...this.deps.repo.agentPreferences(summary.agentId),
@@ -459,6 +488,9 @@ export class SessionManager {
       agent: null,
       chat: { ...createChatState(summary), items },
       saveTimer: null,
+      turn: { worked: false, reported: false },
+      continuations: 0,
+      autoPrompt: false,
     }
     this.live.set(summary.id, live)
 
@@ -483,6 +515,13 @@ export class SessionManager {
           config: choice,
           emit,
           onAcpSessionId: (acpSessionId) => this.deps.repo.update(summary.id, { acpSessionId }),
+          // Lida a cada pedido: mudar a política nas configurações vale na hora.
+          policy: (action) => {
+            const autonomy = this.autonomyOf(summary.projectId)
+            return autonomy?.level === 'limited'
+              ? classifyAction(action, autonomy.alwaysAsk)
+              : undefined
+          },
         })
         void live.agent.start()
       },
@@ -551,7 +590,16 @@ export class SessionManager {
     if (event.type === 'permission_request') {
       this.deps.notify(live.chat.info, 'permission', event.title)
     }
-    if (event.type === 'turn_end' && event.stopReason !== 'cancelled') {
+    if (event.type === 'user_message') {
+      // Mensagem do usuário zera a contagem; a continuação automática não.
+      if (!live.autoPrompt) live.continuations = 0
+      live.autoPrompt = false
+      live.turn = { worked: false, reported: false }
+    }
+    if (event.type === 'tool_call_start' && WORK_KINDS.has(event.toolCall.kind))
+      live.turn.worked = true
+    const continuing = event.type === 'turn_end' && this.continueIfUnfinished(id, live, event)
+    if (event.type === 'turn_end' && event.stopReason !== 'cancelled' && !continuing) {
       const last = live.chat.items.findLast((i) => i.kind === 'assistant')
       this.deps.notify(
         live.chat.info,
@@ -571,6 +619,56 @@ export class SessionManager {
     } else {
       this.scheduleSave(id)
     }
+  }
+
+  /** Política de autonomia do projeto, lida do project.yaml. */
+  private autonomyOf(projectId: string): AutonomyConfig | undefined {
+    try {
+      const project = this.deps.projects.get(projectId)
+      return this.deps.projects.readConfig(project.path).config.autonomy
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * O agente parou depois de trabalhar, sem dizer se terminou: manda continuar sozinho,
+   * até o limite do projeto. Retorna true se uma continuação foi agendada.
+   */
+  private continueIfUnfinished(
+    id: string,
+    live: LiveSession,
+    event: Extract<SessionEvent, { type: 'turn_end' }>,
+  ): boolean {
+    const autonomy = this.autonomyOf(live.chat.info.projectId)
+    const decision = continuationDecision({
+      autonomy,
+      stopReason: event.stopReason,
+      worked: live.turn.worked,
+      reported: live.turn.reported,
+      count: live.continuations,
+      queued: this.pendingPrompts.has(id),
+    })
+    if (decision === 'limit')
+      this.handleEvent(id, {
+        type: 'notice',
+        text: `O agente parou sem informar o estado depois de ${live.continuations} continuações automáticas. Confira a conversa.`,
+      })
+    if (decision !== 'continue') return false
+    live.continuations += 1
+    live.autoPrompt = true
+    // Enviada quando o agente voltar a "pronto" (logo após este fim de turno).
+    this.pendingPrompts.set(id, { text: continuationPrompt(autonomy), attachments: [] })
+    return true
+  }
+
+  /** O agente informou o estado da tarefa (ferramenta `report_status`). */
+  reportStatus(id: string, report: StatusReport): void {
+    const live = this.live.get(id)
+    if (!live) throw new Error('A sessão não está ativa.')
+    live.turn.reported = true
+    if (report.status !== 'done')
+      this.deps.notify(live.chat.info, 'permission', report.question ?? report.summary)
   }
 
   /** Avisa quando outra sessão na mesma pasta já editou o arquivo que esta acabou de editar. */

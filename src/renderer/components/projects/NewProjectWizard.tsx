@@ -1,3 +1,4 @@
+import { LEVEL_LABEL, type AutonomyLevel } from '@shared/autonomy'
 import {
   DEFAULT_LANGUAGE,
   LANGUAGE_OPTIONS,
@@ -97,7 +98,10 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
   const [mcps, setMcps] = useState<ChosenMcp[]>([])
   const [skills, setSkills] = useState<SkillChoice[]>([])
   const [openChat, setOpenChat] = useState(true)
-  const [permission, setPermission] = useState<PermissionDefault>('ask')
+  // Projetos novos nascem "autônomos com limites" (o agente trabalha sozinho e só para
+  // em pagamentos novos e exclusões sem volta).
+  const [level, setLevel] = useState<AutonomyLevel>('limited')
+  const permission: PermissionDefault = level === 'free' ? 'auto' : 'ask'
   const [language, setLanguage] = useState<ResponseLanguage>(DEFAULT_LANGUAGE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -115,7 +119,9 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
       setInspection(info)
       setName(info.alreadyAdded?.name ?? info.suggestedName)
       if (info.alreadyAdded) setColor(info.alreadyAdded.color)
-      if (info.alreadyAdded?.permissionDefault) setPermission(info.alreadyAdded.permissionDefault)
+      if (config.autonomy?.level) setLevel(config.autonomy.level)
+      else if (info.alreadyAdded?.permissionDefault)
+        setLevel(info.alreadyAdded.permissionDefault === 'auto' ? 'free' : 'supervised')
       setLanguage(config.language ?? DEFAULT_LANGUAGE)
       setDefaultAgent(config.defaultAgent ?? 'claude')
       setEnabled({
@@ -156,15 +162,8 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
     setBusy(true)
     setError(null)
     const checkedSkills = skills.filter((s) => s.checked).map((s) => s.path)
-    const writeConfig =
-      inspection.config.exists ||
-      mcps.length > 0 ||
-      checkedSkills.length > 0 ||
-      customInstructions.trim() !== '' ||
-      language !== DEFAULT_LANGUAGE ||
-      defaultAgent !== 'claude' ||
-      !enabled.claude ||
-      !enabled.codex
+    // A política de autonomia mora no project.yaml, então ele é sempre gravado.
+    const writeConfig = true
     const config: ProjectConfig = {
       ...inspection.config.config,
       name: name.trim(),
@@ -179,6 +178,7 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
           { ...inspection.config.config.agents?.[id], enabled: enabled[id] },
         ]),
       ),
+      autonomy: { ...inspection.config.config.autonomy, level },
     }
     try {
       const project = await window.clawos.invoke('projects:create', {
@@ -258,7 +258,7 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
               onInstructions={setCustomInstructions}
             />
           )}
-          {step === 'permissoes' && <PermissionStep value={permission} onChange={setPermission} />}
+          {step === 'permissoes' && <PermissionStep value={level} onChange={setLevel} />}
           {step === 'idioma' && <LanguageStep value={language} onChange={setLanguage} />}
           {step === 'mcps' && (
             <McpStep mcps={mcps} setMcps={setMcps} cwd={inspection?.path ?? null} />
@@ -279,7 +279,7 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
               defaultAgent={defaultAgent}
               enabled={enabled}
               customInstructions={customInstructions}
-              permission={permission}
+              level={level}
               language={language}
               mcps={mcps}
               skills={skills.filter((s) => s.checked).map((s) => s.path)}
@@ -723,24 +723,31 @@ function SkillsStep({
 }
 
 const PERMISSION_OPTIONS: {
-  value: PermissionDefault
+  value: AutonomyLevel
   title: string
   description: string
   hint: string
 }[] = [
   {
-    value: 'auto',
-    title: 'Automático',
+    value: 'limited',
+    title: 'Autônomo com limites (recomendado)',
     description:
-      'O agente edita arquivos e roda comandos sem parar para pedir autorização. É o jeito mais rápido de trabalhar.',
-    hint: 'Ideal quando o projeto usa Git ou tem backup — dá para desfazer qualquer mudança.',
+      'O agente trabalha sozinho até terminar. Só para para pedir sua aprovação em pagamentos novos, exclusões sem volta e comandos que exporiam chaves.',
+    hint: 'Você não precisa ficar aprovando cada passo, e o que é arriscado continua passando por você.',
   },
   {
-    value: 'ask',
-    title: 'Pedir autorização',
+    value: 'supervised',
+    title: 'Supervisionado',
     description:
       'Antes de editar arquivos ou rodar comandos, o agente pergunta e espera você aprovar no chat.',
     hint: 'Mais controle, porém mais lento: o trabalho para a cada ação até você responder.',
+  },
+  {
+    value: 'free',
+    title: 'Livre',
+    description:
+      'O agente não pede autorização para nada. As regras de segurança valem só como orientação.',
+    hint: 'Só para projetos em que qualquer mudança pode ser desfeita (Git, backup) e nada custa dinheiro.',
   },
 ]
 
@@ -748,8 +755,8 @@ function PermissionStep({
   value,
   onChange,
 }: {
-  value: PermissionDefault
-  onChange: (value: PermissionDefault) => void
+  value: AutonomyLevel
+  onChange: (value: AutonomyLevel) => void
 }) {
   return (
     <div className="max-w-xl space-y-3">
@@ -761,7 +768,7 @@ function PermissionStep({
       </div>
       {PERMISSION_OPTIONS.map((option) => {
         const selected = option.value === value
-        const Icon = option.value === 'auto' ? Zap : ShieldCheck
+        const Icon = option.value === 'supervised' ? ShieldCheck : Zap
         return (
           <button
             key={option.value}
@@ -775,7 +782,7 @@ function PermissionStep({
             <span
               className={cn(
                 'flex size-9 shrink-0 items-center justify-center rounded-lg',
-                option.value === 'auto'
+                option.value === 'free'
                   ? 'bg-amber-500/15 text-amber-500'
                   : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
               )}
@@ -877,7 +884,7 @@ function ReviewStep({
   defaultAgent,
   enabled,
   customInstructions,
-  permission,
+  level,
   language,
   mcps,
   skills,
@@ -890,7 +897,7 @@ function ReviewStep({
   defaultAgent: AgentId
   enabled: Record<AgentId, boolean>
   customInstructions: string
-  permission: PermissionDefault
+  level: AutonomyLevel
   language: ResponseLanguage
   mcps: ChosenMcp[]
   skills: string[]
@@ -923,17 +930,14 @@ function ReviewStep({
           </span>
         </div>
         <div className={row}>
-          <span className={key}>Permissões</span>
+          <span className={key}>Autonomia</span>
           <span className="flex items-center gap-1.5">
-            {permission === 'auto' ? (
-              <>
-                <Zap className="size-3.5 text-amber-500" /> Automático — não pede autorização
-              </>
+            {level === 'supervised' ? (
+              <ShieldCheck className="size-3.5" />
             ) : (
-              <>
-                <ShieldCheck className="size-3.5" /> Pedir autorização antes de agir
-              </>
-            )}
+              <Zap className="size-3.5 text-amber-500" />
+            )}{' '}
+            {LEVEL_LABEL[level].name}
           </span>
         </div>
         <div className={row}>

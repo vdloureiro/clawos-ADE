@@ -147,6 +147,18 @@ Não entra como automação completa (captcha, SMS, termos de uso). Entra como r
 
 ---
 
+### Estado da fase 3 (2026-11-30)
+
+- Política em [autonomy.ts](../src/shared/autonomy.ts): níveis, classificador de ações, instruções e regra de continuação. Aba "Autonomia" nas configurações do projeto ([AutonomyTab.tsx](../src/renderer/components/settings/AutonomyTab.tsx)); grava em `autonomy` no `project.yaml`.
+- **Como o "autônomo com limites" funciona:** o agente roda no modo que pede permissão, e o Clawos responde na hora o que a política permite. Só chega um cartão para você no que é sensível, com o motivo. O chat mostra quantas ações foram aprovadas sozinhas.
+- **O que para sozinho:** pagamento novo (compra, contratação, subida de plano, inclusive em ferramentas de MCP), exclusão sem volta (`rm -rf` fora de pastas descartáveis, arquivos fora do projeto, SQL destrutivo, push forçado, destruir infraestrutura) e comandos que exporiam chaves (`printenv`, `cat .env`, `echo $CHAVE`). Regras extras do projeto entram como trechos de texto.
+- **Continuação automática:** o agente informa o estado com a ferramenta `report_status` (pronto, precisa de você, travado). Se trabalhou e parou sem informar, o Clawos manda continuar, até o limite do projeto (padrão 3).
+- **Projetos novos** nascem "autônomo com limites" (o assistente de novo projeto agora mostra os três níveis). **Projetos existentes não mudam** até você escolher um nível na aba Autonomia.
+- Verificado com o Claude numa conversa real: comando comum aprovado sozinho; `rm -rf src` barrado com o motivo; antes disso, o próprio agente parou e pediu confirmação por causa da instrução; `report_status` chamado ao final.
+- Limites conhecidos: o classificador olha comandos e argumentos, então um pagamento feito por um caminho que ele não reconhece depende da instrução ao agente. Ler um `.env` pela ferramenta de leitura do Claude não passa por permissão, então não é barrado. No nível "Livre" nada é barrado.
+- Simplificação em relação ao desenho: o registro das aprovações automáticas é um contador no chat, não uma lista. A lista entra com a caixa de decisões (fase 4).
+- Pendente: confirmar no Codex e ver a continuação automática acontecer numa conversa real (está coberta por teste, mas nos testes ao vivo o agente sempre informou o estado).
+
 ## Fase 4 — Caixa de decisões
 
 **O que construir**

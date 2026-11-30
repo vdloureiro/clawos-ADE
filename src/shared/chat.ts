@@ -22,6 +22,8 @@ export type ChatItem =
       toolCallId: string
       title: string
       options: PermissionOptionView[]
+      /** Motivo da política de autonomia para pedir aprovação. */
+      reason?: string
       /** `undefined` = aguardando; `null` = cancelado; string = opção escolhida. */
       resolution?: string | null
     }
@@ -48,6 +50,8 @@ export interface ChatState {
   configOptions?: SessionConfigOption[]
   /** Comandos de barra que o agente oferece (menu do "/"). */
   commands?: SlashCommand[]
+  /** Ações que a política de autonomia aprovou sozinha nesta execução. */
+  autoApproved?: number
 }
 
 let counter = 0
@@ -123,9 +127,12 @@ export function applyEvent(state: ChatState, event: SessionEvent): ChatState {
             toolCallId: event.toolCallId,
             title: event.title,
             options: event.options,
+            ...(event.reason && { reason: event.reason }),
           },
         ],
       }
+    case 'auto_approved':
+      return { ...state, autoApproved: (state.autoApproved ?? 0) + 1 }
     case 'permission_resolved': {
       const index = state.items.findIndex(
         (i) => i.kind === 'permission' && i.id === event.requestId,

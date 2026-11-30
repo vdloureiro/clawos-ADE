@@ -48,11 +48,20 @@ export interface SecretRequest {
 export type SecretRequestResult =
   { outcome: 'exists' } | { outcome: SecretOutcome; scope?: SecretScope }
 
+/** Estado da tarefa informado pelo agente ao terminar (política de autonomia). */
+export interface StatusReport {
+  status: 'done' | 'need_user' | 'blocked'
+  summary: string
+  question?: string
+}
+
 /** Acesso do servidor ao resto do app; injetado para os testes rodarem sem Electron. */
 export interface ClawosToolDeps {
   info: (sessionId: string) => SessionContextInfo
   /** Abre o campo seguro no chat e espera o usuário; o valor nunca passa por aqui. */
   requestSecret: (sessionId: string, request: SecretRequest) => Promise<SecretRequestResult>
+  /** Registra que o agente informou o estado (para o Clawos não mandar continuar). */
+  reportStatus: (sessionId: string, report: StatusReport) => void
   /** Grava variáveis do cofre num .env da pasta da conversa; devolve só nomes. */
   writeEnvFile: (
     sessionId: string,
@@ -121,6 +130,28 @@ export function clawosTools(deps: ClawosToolDeps): ClawosTool[] {
           default:
             return `O pedido de ${request.name} foi cancelado (a conversa foi encerrada).`
         }
+      },
+    },
+    {
+      name: 'report_status',
+      description:
+        'Informe o estado ao concluir um pedido que envolveu trabalho. `done`: terminou e ' +
+        'conferiu a definição de pronto do projeto. `need_user`: depende de uma decisão ' +
+        'do usuário (mande a pergunta objetiva em `question`). `blocked`: algo impede de ' +
+        'continuar. Sem isso, o Clawos entende que você parou no meio e manda continuar.',
+      input: {
+        status: z.enum(['done', 'need_user', 'blocked']),
+        summary: z
+          .string()
+          .describe('O que foi entregue e conferido (done) ou o que impede de seguir'),
+        question: z.string().optional().describe('Pergunta objetiva para o usuário (need_user)'),
+      },
+      run: (args, caller) => {
+        const report = args as unknown as StatusReport
+        deps.reportStatus(caller.sessionId, report)
+        return report.status === 'done'
+          ? 'Registrado: tarefa concluída. Encerre com um resumo curto para o usuário.'
+          : 'Registrado. Explique ao usuário, em poucas linhas, o que você precisa dele, e encerre o turno.'
       },
     },
     {

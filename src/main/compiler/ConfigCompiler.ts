@@ -7,6 +7,7 @@ import {
   type McpServerConfig,
   type ProjectConfig,
 } from '@shared/project'
+import { autonomyInstructions } from '@shared/autonomy'
 import { languageInstruction } from '@shared/language'
 import type { AgentId } from '@shared/types'
 import type { GlobalMcp } from '../agents/registry'
@@ -333,7 +334,9 @@ function customInstructions(
 /** Instruções extras do projeto + o idioma das respostas (sempre presente). */
 function systemAppend(ctx: CompileContext, instructions: string | undefined): string {
   const clawos = ctx.config.mcpServers?.[CLAWOS_MCP_NAME] ? CLAWOS_INSTRUCTIONS : undefined
-  return [instructions, clawos, languageInstruction(ctx.config.language)]
+  // As regras de autonomia dependem das ferramentas do Clawos (report_status).
+  const autonomy = clawos ? autonomyInstructions(ctx.config.autonomy) : undefined
+  return [instructions, clawos, autonomy, languageInstruction(ctx.config.language)]
     .filter(Boolean)
     .join('\n\n')
 }

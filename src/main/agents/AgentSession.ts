@@ -1,3 +1,4 @@
+import type { ActionDecision, ActionInfo } from '@shared/autonomy'
 import { isClawosToolCall } from '../clawos/tools'
 import { readFileRetrying } from '../fs/readRetry'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -54,6 +55,11 @@ export interface AgentSessionOptions {
   emit: (event: SessionEvent) => void
   /** Chamado quando o agente atribui o id da sessão ACP (para persistir). */
   onAcpSessionId: (acpSessionId: string) => void
+  /**
+   * Política de autonomia do projeto: decide se um pedido de permissão é aprovado na
+   * hora ou vai para o usuário. `undefined` = sem política (sempre pergunta).
+   */
+  policy?: (action: ActionInfo) => ActionDecision | undefined
 }
 
 /**
@@ -67,6 +73,7 @@ export class AgentSession {
   readonly agentId: AgentId
   readonly cwd: string
   private readonly emit: (event: SessionEvent) => void
+  private readonly policy: AgentSessionOptions['policy']
   private process: ChildProcess | null = null
   private connection: acp.ClientConnection | null = null
   private acpSessionId: string | null = null
@@ -85,6 +92,7 @@ export class AgentSession {
     this.agentId = options.agentId
     this.cwd = options.cwd
     this.emit = options.emit
+    this.policy = options.policy
   }
 
   async start(): Promise<void> {
@@ -357,6 +365,25 @@ export class AgentSession {
             ctx.params.options.find((o) => o.kind.startsWith('allow'))
           if (allow) return { outcome: { outcome: 'selected', optionId: allow.optionId } }
         }
+        // Autônomo com limites: o Clawos responde na hora o que a política permite e só
+        // mostra o cartão no que é sensível (com o motivo).
+        const verdict = this.policy?.({
+          title: ctx.params.toolCall.title ?? '',
+          kind: ctx.params.toolCall.kind,
+          input: ctx.params.toolCall.rawInput,
+          paths: (ctx.params.toolCall.locations ?? []).map((l) => l.path),
+          cwd: this.cwd,
+        })
+        if (verdict?.decision === 'allow') {
+          const allow =
+            ctx.params.options.find((o) => o.kind === 'allow_once') ??
+            ctx.params.options.find((o) => o.kind.startsWith('allow'))
+          if (allow) {
+            this.emit({ type: 'auto_approved', title: ctx.params.toolCall.title ?? '' })
+            return { outcome: { outcome: 'selected', optionId: allow.optionId } }
+          }
+        }
+        const reason = verdict?.decision === 'ask' ? verdict.reason : undefined
         const requestId = randomUUID()
         const optionId = await new Promise<string | null>((resolve) => {
           this.pendingPermissions.set(requestId, resolve)
@@ -366,6 +393,7 @@ export class AgentSession {
             toolCallId: ctx.params.toolCall.toolCallId,
             title: ctx.params.toolCall.title ?? 'Permissão',
             options: normalizePermissionOptions(ctx.params.options),
+            ...(reason && { reason }),
           })
           this.setStatus('awaiting_permission')
         })

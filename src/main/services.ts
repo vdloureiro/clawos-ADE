@@ -119,6 +119,7 @@ export function initServices(): Services {
     info: sessionInfo,
     requestSecret: (id, request) => sessions.requestSecret(id, request),
     writeEnvFile: (id, file, variables) => sessions.writeEnvFile(id, file, variables),
+    reportStatus: (id, report) => sessions.reportStatus(id, report),
   })
   const hostingTools = cpanelTools({
     client: () => {

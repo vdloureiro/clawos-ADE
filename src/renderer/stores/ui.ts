@@ -39,7 +39,7 @@ interface UiState {
   paletteOpen: boolean
   settingsProjectId: string | null
   /** Aba em que as configurações do projeto abrem (padrão: Geral). */
-  settingsTab: 'geral' | 'mcps' | 'skills' | 'segredos'
+  settingsTab: 'geral' | 'autonomia' | 'mcps' | 'skills' | 'segredos'
   globalSettingsOpen: boolean
   newProjectOpen: boolean
   /** Assistente de primeiro acesso (instalar agentes, entrar, criar projeto). */
@@ -51,7 +51,7 @@ interface UiState {
   setPaletteOpen: (open: boolean) => void
   openProjectSettings: (
     projectId: string | null,
-    tab?: 'geral' | 'mcps' | 'skills' | 'segredos',
+    tab?: 'geral' | 'autonomia' | 'mcps' | 'skills' | 'segredos',
   ) => void
   setGlobalSettingsOpen: (open: boolean) => void
   setNewProjectOpen: (open: boolean) => void

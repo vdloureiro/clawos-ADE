@@ -1,3 +1,4 @@
+import { autonomySchema } from './autonomy'
 import { z } from 'zod'
 import { AGENT_IDS } from './agents'
 import { RESPONSE_LANGUAGES } from './language'
@@ -44,6 +45,8 @@ export const projectConfigSchema = z.object({
     .record(z.string().regex(/^[\w-]+$/, 'use letras, números, - ou _'), mcpServerSchema)
     .optional(),
   agents: z.record(z.string(), agentSettingsSchema).optional(),
+  /** Política de autonomia: nível, definição de pronto e regras de aprovação. */
+  autonomy: autonomySchema.optional(),
 })
 
 export type McpServerConfig = z.infer<typeof mcpServerSchema>

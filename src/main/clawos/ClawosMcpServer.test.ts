@@ -26,6 +26,7 @@ const info = (sessionId: string): SessionContextInfo => ({
 const deps = (overrides: Partial<ClawosToolDeps> = {}): ClawosToolDeps => ({
   info,
   requestSecret: () => Promise.resolve({ outcome: 'saved', scope: 'project' }),
+  reportStatus: () => {},
   writeEnvFile: (_id, file, variables) => ({
     path: file,
     written: Object.keys(variables),
