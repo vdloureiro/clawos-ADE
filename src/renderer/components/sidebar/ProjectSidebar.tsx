@@ -11,6 +11,7 @@ import {
   Plus,
   GitBranch,
   Inbox,
+  CalendarClock,
   ListTodo,
   MessageSquarePlus,
   MoreHorizontal,
@@ -201,6 +202,18 @@ export function ProjectSidebar() {
           <ListTodo className="size-4 text-muted-foreground" />
           <span className="flex-1 text-left">Todas as tarefas</span>
           {totalOpen > 0 && <span className="text-xs text-muted-foreground">{totalOpen}</span>}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView({ kind: 'routines' })}
+          title="Trabalhos agendados: rodam sozinhos no horário marcado"
+          className={cn(
+            'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm',
+            view.kind === 'routines' ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50',
+          )}
+        >
+          <CalendarClock className="size-4 text-muted-foreground" />
+          <span className="flex-1 text-left">Rotinas</span>
         </button>
         {!mobile && (
           <button

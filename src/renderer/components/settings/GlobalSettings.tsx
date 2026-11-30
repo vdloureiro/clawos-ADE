@@ -4,6 +4,7 @@ import { Modal } from '@/components/ui/modal'
 import { SharedMcpSettings } from '@/components/mcp/SharedMcpSettings'
 import { CpanelSettings } from './CpanelSettings'
 import { ProjectsHomeSettings } from './ProjectsHomeSettings'
+import { LoginItemSettings } from './LoginItemSettings'
 import { RemoteAccessSettings } from '@/components/remote/RemoteAccessSettings'
 import { isRemote } from '@/lib/platform'
 import { SHORTCUTS } from '@/app/commands'
@@ -24,6 +25,7 @@ export function GlobalSettings({ onClose }: { onClose: () => void }) {
       <div className="space-y-6 p-4">
         <AgentStatusList />
         <ProjectsHomeSettings />
+        <LoginItemSettings />
         <SharedMcpSettings />
         <CpanelSettings />
         {!isRemote() && <RemoteAccessSettings />}

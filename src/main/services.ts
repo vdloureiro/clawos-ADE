@@ -11,6 +11,8 @@ import { cpanelTools, emailSecretName, generatePassword } from './cpanel/cpanelT
 import { buildCatalogEntry, catalogEntry, MCP_CATALOG } from '@shared/mcpCatalog'
 import { REVIEWER_NAME } from '@shared/org'
 import { OrgManager } from './org/OrgManager'
+import { RoutineRepo } from './routines/RoutineRepo'
+import { RoutineScheduler } from './routines/RoutineScheduler'
 import { cloneProject, createProjectFolder, ensureProjectsHome } from './projects/projectsHome'
 import { orgTools } from './org/orgTools'
 import { getDb } from './db'
@@ -36,6 +38,7 @@ export interface Services {
   sharedMcps: SharedMcpStore
   pins: PinRepo
   org: OrgManager
+  routines: RoutineScheduler
 }
 
 /** Ferramentas gerais que o maestro também usa (ele não mexe em chaves nem em arquivos). */
@@ -154,6 +157,12 @@ export function initServices(): Services {
       ),
   })
   const roleTools = orgTools({
+    routines: {
+      list: () => routines.list(),
+      save: (input) => routines.save(input),
+      runNow: (id) => routines.runNow(id),
+      delete: (id) => routines.delete(id),
+    },
     org: {
       overview: () => org.overview(),
       team: (projectId) => org.team(projectId),
@@ -286,9 +295,20 @@ export function initServices(): Services {
         ? cloneProject(projects.home(), gitUrl, name)
         : createProjectFolder(projects.home(), name),
     projectsChanged: () => sendToAll('projects:changed', {}),
+    onDeliver: (projectId, report) => routines.delivered(projectId, report),
+  })
+  const routines = new RoutineScheduler({
+    repo: new RoutineRepo(db),
+    delegate: (projectId, request) => org.routine(projectId, request),
+    projectName: (projectId) => projects.list().find((p) => p.id === projectId)?.name ?? null,
+    changed: () => {
+      sendToAll('routines:changed', {})
+      sendToAll('decisions:changed', {})
+    },
   })
   services = {
     org,
+    routines,
     projects,
     secrets,
     sessions,

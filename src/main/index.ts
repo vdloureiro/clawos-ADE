@@ -61,6 +61,10 @@ app.whenReady().then(() => {
   handleMlProtocol(join(__dirname, '../renderer'))
   initRemote(getDb(), join(__dirname, '../renderer'))
   registerIpcHandlers()
+  // Rotinas: confere o que venceu ao abrir, a cada meio minuto e ao acordar do repouso.
+  getServices().routines.start()
+  powerMonitor.on('resume', () => void getServices().routines.tick())
+  openAtLoginByDefault()
   buildMenu()
   createWindow()
 
@@ -70,6 +74,19 @@ app.whenReady().then(() => {
 })
 
 let quitConfirmed = false
+
+/**
+ * Na primeira abertura do app instalado, liga "abrir junto com o computador": as rotinas
+ * só rodam com o Clawos aberto. Depois disso vale o que o usuário escolher nas configurações.
+ */
+function openAtLoginByDefault(): void {
+  if (!app.isPackaged) return
+  const db = getDb()
+  const seen = db.prepare("SELECT 1 FROM app_settings WHERE key = 'loginItemSet'").get()
+  if (seen) return
+  app.setLoginItemSettings({ openAtLogin: true })
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('loginItemSet', '1')").run()
+}
 
 // Pergunta antes de sair se houver agentes rodando.
 app.on('before-quit', (event) => {
@@ -90,6 +107,7 @@ app.on('before-quit', (event) => {
 
 app.on('will-quit', () => {
   stopRemote()
+  getServices().routines.stop()
   getServices().sessions.stopAll()
   killAllTerminals()
   closeDb()

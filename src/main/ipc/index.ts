@@ -35,6 +35,7 @@ import {
 import { listDirs } from '../projects/fileViewer'
 import { installSkill } from '../skills/installSkill'
 import { getServices, sendToAll } from '../services'
+import { listVoices, synthesize } from '../voice/speech'
 import { CPANEL_SECRETS, cpanelCredentials } from '../services'
 import { CpanelClient } from '../cpanel/CpanelClient'
 import { cloneProject, createProjectFolder, moveIntoHome } from '../projects/projectsHome'
@@ -150,7 +151,8 @@ function saveAttachment(name: string, data: Uint8Array): string {
 }
 
 export function registerIpcHandlers(): void {
-  const { projects, secrets, sessions, layouts, tasks, sharedMcps, pins, org } = getServices()
+  const { projects, secrets, sessions, layouts, tasks, sharedMcps, pins, org, routines } =
+    getServices()
 
   handle('app:info', () => ({
     name: app.getName(),
@@ -418,7 +420,23 @@ export function registerIpcHandlers(): void {
     org.resumeLimit()
     return org.state()
   })
-  handle('decisions:list', () => sessions.decisions())
+  handle('decisions:list', () =>
+    [...sessions.decisions(), ...routines.decisions()].sort((a, b) => a.at - b.at),
+  )
+  handle('routines:list', () => routines.list())
+  handle('routines:save', (input) => routines.save(input))
+  handle('routines:delete', (id) => routines.delete(id))
+  handle('routines:run', (id) => routines.runNow(id))
+  handle('routines:runs', (id) => routines.runs(id))
+  handle('routines:resolveMissed', (id, run) => routines.resolveMissed(id, run))
+  handle('voice:voices', (language) => listVoices(language))
+  handle('voice:speak', (text, voice, speed) => synthesize(text, voice, speed))
+  handle('voice:mode', (id, on) => sessions.setVoiceMode(id, on))
+  handle('app:loginItem', () => app.getLoginItemSettings().openAtLogin)
+  handle('app:setLoginItem', (open) => {
+    app.setLoginItemSettings({ openAtLogin: open })
+    return app.getLoginItemSettings().openAtLogin
+  })
   handle('decisions:dismiss', (id) => sessions.dismissReport(id))
   handle('session:secret', (id, requestId, value, scope) =>
     sessions.provideSecret(id, requestId, value, scope),

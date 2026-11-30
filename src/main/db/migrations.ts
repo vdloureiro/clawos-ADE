@@ -159,4 +159,30 @@ export const MIGRATIONS: string[] = [
   -- Projeto interno do Clawos (a "sala" do maestro): não aparece na lista de projetos.
   ALTER TABLE projects ADD COLUMN internal INTEGER NOT NULL DEFAULT 0;
   `,
+  /* 10 */ `
+  -- Rotinas agendadas: um pedido entregue ao gerente do projeto num horário recorrente.
+  CREATE TABLE routines (
+    id            TEXT PRIMARY KEY,
+    project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title         TEXT NOT NULL,
+    prompt        TEXT NOT NULL,
+    schedule      TEXT NOT NULL,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    next_run_at   INTEGER,
+    last_run_at   INTEGER,
+    last_outcome  TEXT,
+    -- Execução perdida (Clawos fechado na hora) esperando o usuário decidir.
+    missed_due_at INTEGER,
+    created_at    INTEGER NOT NULL
+  );
+  CREATE TABLE routine_runs (
+    id         TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+    due_at     INTEGER NOT NULL,
+    at         INTEGER NOT NULL,
+    outcome    TEXT NOT NULL,
+    note       TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX routine_runs_by_routine ON routine_runs (routine_id, at DESC);
+  `,
 ]

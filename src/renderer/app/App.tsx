@@ -20,6 +20,7 @@ import { useAgentsStore } from '@/stores/agents'
 import { useActiveProject, useProjectsStore } from '@/stores/projects'
 import { subscribeToSessionEvents, useSessionsStore } from '@/stores/sessions'
 import { subscribeToDecisions } from '@/stores/decisions'
+import { subscribeToRoutines } from '@/stores/routines'
 import { subscribeToOrg } from '@/stores/org'
 import { subscribeToTaskEvents } from '@/stores/tasks'
 import { useThemeStore } from '@/stores/theme'
@@ -95,6 +96,7 @@ export function App() {
     const offTasks = subscribeToTaskEvents()
     const offDecisions = subscribeToDecisions()
     const offOrg = subscribeToOrg()
+    const offRoutines = subscribeToRoutines()
     const offProjects = window.clawos.on('projects:changed', () => {
       void useProjectsStore.getState().load()
     })
@@ -103,6 +105,7 @@ export function App() {
       offTasks()
       offDecisions()
       offOrg()
+      offRoutines()
       offProjects()
       offSessions()
       offFocus()

@@ -4,6 +4,8 @@
  */
 import type { Decision } from './chat'
 import type { OrgState } from './org'
+import type { Routine, RoutineInput, RoutineRun } from './routines'
+import type { SystemVoice } from './voice'
 import type { ChatState } from './chat'
 import type { PermissionFile, PermissionRules, PermissionScope } from './permissions'
 import type { McpServerConfig, ProjectConfig } from './project'
@@ -261,6 +263,25 @@ export interface InvokeChannels {
   'decisions:list': { args: []; result: Decision[] }
   /** Marca como visto o aviso de estado de uma conversa (entrega ou bloqueio). */
   'decisions:dismiss': { args: [sessionId: string]; result: void }
+  /** Rotinas agendadas de todos os projetos. */
+  'routines:list': { args: []; result: Routine[] }
+  'routines:save': { args: [input: RoutineInput]; result: Routine }
+  'routines:delete': { args: [routineId: string]; result: void }
+  /** Roda agora, fora do horário. */
+  'routines:run': { args: [routineId: string]; result: Routine }
+  /** Histórico de execuções, da mais recente. */
+  'routines:runs': { args: [routineId: string]; result: RoutineRun[] }
+  /** Execução perdida: rodar agora (`true`) ou pular. */
+  'routines:resolveMissed': { args: [routineId: string, run: boolean]; result: void }
+  /** Vozes do sistema no idioma pedido (ex.: pt-BR). Vazio fora do macOS. */
+  'voice:voices': { args: [language: string]; result: SystemVoice[] }
+  /** Áudio (WAV) de uma frase na voz do sistema. `speed` 1 = normal. */
+  'voice:speak': { args: [text: string, voice: string | null, speed: number]; result: Uint8Array }
+  /** Liga ou desliga o modo voz de uma conversa (respostas curtas e modelo rápido). */
+  'voice:mode': { args: [sessionId: string, on: boolean]; result: void }
+  /** O Clawos abre junto com o computador? */
+  'app:loginItem': { args: []; result: boolean }
+  'app:setLoginItem': { args: [open: boolean]; result: boolean }
   'session:rename': { args: [sessionId: string, title: string]; result: void }
   /** Mensagens fixadas da conversa (a mais recente primeiro). */
   'pins:list': { args: [sessionId: string]; result: PinnedMessage[] }
@@ -313,6 +334,8 @@ export interface EventChannels {
   'org:changed': Record<string, never>
   /** A caixa de decisões mudou (pedido novo, respondido ou conversa encerrada). */
   'decisions:changed': Record<string, never>
+  /** Uma rotina foi criada, alterada ou rodou. */
+  'routines:changed': Record<string, never>
   /** Tarefas de um projeto mudaram. */
   'tasks:changed': { projectId: string }
   /** Comando do menu da aplicação (atalhos de teclado). */
@@ -337,6 +360,7 @@ export const EVENT_CHANNELS: readonly EventChannel[] = [
   'app:command',
   'tasks:changed',
   'decisions:changed',
+  'routines:changed',
   'org:changed',
   'terminal:data',
   'terminal:exit',

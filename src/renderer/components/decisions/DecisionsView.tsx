@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import {
   ArrowUpRight,
+  CalendarClock,
   CheckCircle2,
   CircleAlert,
   Inbox,
@@ -17,6 +18,7 @@ import { cleanIpcError, openInDock } from '@/lib/dock'
 import { cn } from '@/lib/utils'
 import { useDecisionsStore } from '@/stores/decisions'
 import { useProjectsStore } from '@/stores/projects'
+import { useUiStore } from '@/stores/ui'
 
 /**
  * Caixa de decisões: tudo que espera você, de todas as conversas de todos os projetos,
@@ -80,8 +82,10 @@ export function DecisionsView() {
 
 function DecisionCard({ decision }: { decision: Decision }) {
   const project = useProjectsStore((s) => s.projects.find((p) => p.id === decision.projectId))
-  const { sessionId, item, report } = decision
-  const open = () => void openInDock(decision.projectId, sessionId)
+  const { sessionId, item, report, missedRoutine } = decision
+  const setView = useUiStore((s) => s.setView)
+  const open = () =>
+    missedRoutine ? setView({ kind: 'routines' }) : void openInDock(decision.projectId, sessionId)
 
   return (
     <article className="rounded-lg border bg-card">
@@ -92,9 +96,13 @@ function DecisionCard({ decision }: { decision: Decision }) {
             <span className="truncate">{project.name}</span>
           </span>
         )}
-        <AgentIcon agentId={decision.agentId} className="size-4 shrink-0 text-[9px]" />
+        {missedRoutine || report?.routine ? (
+          <CalendarClock className="size-3.5 shrink-0 text-[#f26b3a]" />
+        ) : (
+          <AgentIcon agentId={decision.agentId} className="size-4 shrink-0 text-[9px]" />
+        )}
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {decision.sessionTitle}
+          {report?.routine ? `Rotina: ${report.routine}` : decision.sessionTitle}
         </span>
         {decision.at > 0 && (
           <span className="shrink-0 text-muted-foreground">{ago(decision.at)}</span>
@@ -102,7 +110,7 @@ function DecisionCard({ decision }: { decision: Decision }) {
         <button
           type="button"
           className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-          title="Abrir a conversa"
+          title={missedRoutine ? 'Abrir as rotinas' : 'Abrir a conversa'}
           onClick={open}
         >
           Abrir <ArrowUpRight className="size-3" />
@@ -134,8 +142,52 @@ function DecisionCard({ decision }: { decision: Decision }) {
           />
         )}
         {report && <ReportCard decision={decision} />}
+        {missedRoutine && <MissedRoutineCard routine={missedRoutine} />}
       </div>
     </article>
+  )
+}
+
+/** Rotina cujo horário passou com o Clawos fechado: rodar agora ou deixar passar. */
+function MissedRoutineCard({ routine }: { routine: NonNullable<Decision['missedRoutine']> }) {
+  const [error, setError] = useState<string | null>(null)
+  const resolve = async (run: boolean) => {
+    setError(null)
+    try {
+      await window.clawos.invoke('routines:resolveMissed', routine.routineId, run)
+    } catch (e) {
+      setError(cleanIpcError(e))
+    }
+  }
+  const due = new Date(routine.dueAt)
+  const today = new Date().toDateString() === due.toDateString()
+  const time = due.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  const day = today
+    ? 'hoje'
+    : `em ${due.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`
+
+  return (
+    <div>
+      <div className="flex items-start gap-2 text-sm">
+        <CalendarClock className="mt-0.5 size-4 shrink-0 text-amber-500" />
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">Rotina não rodou no horário</div>
+          <p className="mt-0.5 text-muted-foreground">
+            “{routine.title}” deveria ter rodado {day} às {time}, mas o Clawos estava fechado. Quer
+            rodar agora?
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 ml-6 flex gap-2">
+        <Button size="sm" onClick={() => void resolve(true)}>
+          Rodar agora
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void resolve(false)}>
+          Pular
+        </Button>
+      </div>
+      {error && <p className="mt-2 ml-6 text-xs text-red-600 dark:text-red-400">{error}</p>}
+    </div>
   )
 }
 
@@ -178,7 +230,13 @@ function ReportCard({ decision }: { decision: Decision }) {
         />
         <div className="min-w-0 flex-1">
           <div className="font-medium">
-            {done ? 'Entregue' : report.status === 'blocked' ? 'Travado' : 'Precisa de você'}
+            {done
+              ? report.routine
+                ? 'Rotina concluída'
+                : 'Entregue'
+              : report.status === 'blocked'
+                ? 'Travado'
+                : 'Precisa de você'}
           </div>
           <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground select-text">
             {report.question ?? report.summary}
@@ -225,7 +283,7 @@ function ReportCard({ decision }: { decision: Decision }) {
             variant="outline"
             onClick={() => void window.clawos.invoke('decisions:dismiss', decision.sessionId)}
           >
-            {done ? 'Marcar como visto' : 'Dispensar'}
+            {done ? (report.routine ? 'Marcar como lido' : 'Marcar como visto') : 'Dispensar'}
           </Button>
         )}
       </div>

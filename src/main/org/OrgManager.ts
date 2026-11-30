@@ -34,6 +34,8 @@ export interface OrgDeps {
   createFolder?: (name: string, gitUrl?: string) => Promise<string>
   /** Avisa as telas que a lista de projetos mudou. */
   projectsChanged?: () => void
+  /** Entrega final de um projeto: devolve o título da rotina que a gerou, se foi uma. */
+  onDeliver?: (projectId: string, report: StatusReport) => string | undefined
   /** Relógio e agendador (trocados nos testes). */
   now?: () => number
   schedule?: (fn: () => void, ms: number) => { cancel: () => void }
@@ -328,6 +330,8 @@ export class OrgManager {
       this.approvedTeam.delete(projectId)
       this.unplanned.delete(projectId)
     }
+    const routine = this.deps.onDeliver?.(projectId, report)
+    if (routine) report = { ...report, routine }
     this.deps.sessions.setReport(managerId, report)
     const maestro = this.deps.repo.findByRole(MAESTRO_PROJECT, 'maestro')
     if (maestro) {
@@ -503,6 +507,12 @@ export class OrgManager {
     const manager = await this.manager(project.id)
     this.deps.sessions.enqueue(manager.id, `Pedido do Maestro:\n${request.trim()}`)
     return `Pedido entregue ao Gerente do projeto "${project.name}". Ele avisa quando concluir.`
+  }
+
+  /** Rotina agendada → gerente: o pedido já chega dizendo de onde veio. */
+  async routine(projectId: string, request: string): Promise<void> {
+    const manager = await this.manager(projectId)
+    this.deps.sessions.enqueue(manager.id, request.trim())
   }
 
   /** Gerente → agente de função: entrega a tarefa e volta na hora. */

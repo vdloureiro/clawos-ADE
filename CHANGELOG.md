@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.0
+
+- **Rotinas agendadas**: trabalhos que rodam sozinhos num horário recorrente (todo dia, dias da semana escolhidos ou a cada N horas). Na hora marcada, o pedido vai para o gerente do projeto, e o resultado de cada execução chega em Decisões como um relato curto, para você marcar como lido. Tela "Rotinas" na barra lateral para criar, pausar, rodar na hora e ver o histórico.
+- **Horário perdido**: se o Clawos estava fechado na hora, a rotina roda sozinha quando o atraso é de até 1 hora; acima disso, aparece em Decisões com as opções de rodar agora ou pular.
+- **O maestro agenda**: peça "todo dia às 8h, verifique os erros e corrija o que achar" e ele propõe a rotina; você aprova com um clique. Ele também lista, pausa, altera e roda rotinas.
+- **Abrir ao ligar o computador**: ligado por padrão (as rotinas só rodam com o Clawos aberto); a opção fica em Configurações → Inicialização.
+- **Modo voz do maestro**: na tela do maestro, alterne entre "Texto" e "Voz". Você fala e ele responde em voz alta, de mãos livres: o Clawos percebe quando você começou e parou de falar, e falar por cima interrompe a resposta. A transcrição é local e a voz é a do macOS, então nada do áudio sai do computador. Enquanto o modo voz está ligado, o maestro responde curto e usa um modelo mais rápido.
+- **Esfera de partículas**: a tela do modo voz mostra uma esfera de pontos de luz que respira parada, se contrai quando você fala, acelera com os anéis quando ele pensa e pulsa no ritmo da voz dele.
+
 ## 0.19.0
 
 - **Projeto novo a partir de uma frase**: diga ao maestro o que você quer ("o site da padaria, em HTML, precisa testar no navegador") e ele propõe o projeto inteiro de uma vez: nome, conexões, subdomínio e e-mail (com a hospedagem conectada) e o primeiro pedido para o gerente. Você aprova a proposta com um clique em Decisões; o Clawos cria a pasta, liga as conexões, cria o subdomínio e o e-mail e entrega o pedido ao gerente.

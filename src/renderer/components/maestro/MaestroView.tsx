@@ -4,6 +4,7 @@ import type { Project, SessionSummary } from '@shared/types'
 import { ChatPanel } from '@/components/chat/ChatPanel'
 import { Button } from '@/components/ui/button'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
+import { VoiceMode } from '@/components/voice/VoiceMode'
 import { cleanIpcError, openInDock, openManager } from '@/lib/dock'
 import { cn } from '@/lib/utils'
 import { clockTime, useOrgStore, useProjectPaused } from '@/stores/org'
@@ -39,6 +40,9 @@ const busy = (s: SessionSummary) =>
 export function MaestroView() {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const voice = useUiStore((s) => s.maestroVoice)
+  // Com outra tela aberta o modo voz fica suspenso (e o microfone, fechado).
+  const visible = useUiStore((s) => s.view.kind === 'maestro')
 
   useEffect(() => {
     let alive = true
@@ -56,7 +60,14 @@ export function MaestroView() {
 
   return (
     <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {sessionId && voice && (
+          <div className="absolute inset-0 z-10">
+            <ErrorBoundary label="O modo voz encontrou um erro.">
+              <VoiceMode sessionId={sessionId} active={visible} />
+            </ErrorBoundary>
+          </div>
+        )}
         {error ? (
           <div className="flex h-full items-center justify-center p-6 text-sm text-red-600 dark:text-red-400">
             {error}

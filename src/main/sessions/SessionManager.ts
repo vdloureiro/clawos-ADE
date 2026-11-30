@@ -1,3 +1,4 @@
+import { fastModel, VOICE_NOTE } from '@shared/voice'
 import { readFileRetrying } from '../fs/readRetry'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -227,7 +228,36 @@ export class SessionManager {
       this.deps.repo.update(id, { title })
       this.changed(live.chat.info.projectId)
     }
-    void session.prompt(text, attachments)
+    void session.prompt(text, attachments, this.voice.has(id) ? VOICE_NOTE : undefined)
+  }
+
+  /** Sessões em modo voz, com o modelo que usavam antes (para devolver ao sair). */
+  private readonly voice = new Map<string, { configId: string; value: string } | null>()
+
+  /**
+   * Liga ou desliga o modo voz de uma conversa: respostas curtas, para serem ouvidas, e um
+   * modelo mais rápido enquanto durar. A troca de modelo não é salva como preferência.
+   */
+  async setVoiceMode(id: string, on: boolean): Promise<void> {
+    if (on === this.voice.has(id)) return
+    const live = this.live.get(id)
+    if (!on) {
+      const previous = this.voice.get(id)
+      this.voice.delete(id)
+      if (previous && live?.agent)
+        await live.agent.setConfig(previous.configId, previous.value).catch(() => {})
+      return
+    }
+    this.voice.set(id, null)
+    const model = live?.chat.configOptions?.find((o) => o.category === 'model')
+    const fast = model && fastModel(model.options)
+    if (!model || !fast || fast === model.currentValue || !live?.agent) return
+    try {
+      await live.agent.setConfig(model.id, fast)
+      if (this.voice.has(id)) this.voice.set(id, { configId: model.id, value: model.currentValue })
+    } catch {
+      // Sem troca de modelo: o modo voz funciona, só mais devagar.
+    }
   }
 
   /** Mensagens de outros agentes esperando a sessão ficar livre (uma fila por sessão). */

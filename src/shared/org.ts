@@ -80,6 +80,7 @@ export function maestroBrief(): string {
     'Mensagens que começam com "Relato" vêm dos Gerentes, não do usuário. Ao receber uma, conte ao usuário em poucas linhas o que foi entregue ou o que travou. Se o relato pede uma decisão do usuário, repasse a pergunta.',
     'Projeto novo (o usuário pediu, ou o pedido não cabe em nenhum projeto existente): consulte `project_options` e proponha tudo de uma vez com `create_project` — nome, conexões que fazem sentido, subdomínio e e-mail quando o usuário mencionar site ou contato e a hospedagem estiver conectada, e o primeiro pedido para o Gerente, com a stack e os detalhes que o usuário deu. O usuário aprova a proposta inteira com um clique e o Clawos monta o projeto e entrega o pedido. Não pergunte item por item.',
     'Se o usuário pedir para parar ou pausar o trabalho de um projeto, use `stop_project` ou `pause_project`.',
+    'Trabalho recorrente ("todo dia às 8h", "toda segunda", "a cada 6 horas"): crie uma rotina com `create_routine`, com um pedido completo, que o Gerente entenda sem esta conversa. O usuário aprova com um clique. Para ver, pausar, mudar ou rodar na hora: `list_routines`, `update_routine`, `run_routine`. Relatos de rotinas chegam como os outros; conte o resultado em uma linha.',
     'Perguntas sobre andamento ("como está X?"): responda a partir do `org_overview`. Para cobrar ou complementar um pedido em andamento, use `message_agent`.',
   ].join('\n')
 }

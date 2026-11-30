@@ -170,7 +170,8 @@ export class AgentSession {
     }
   }
 
-  async prompt(text: string, attachments: string[] = []): Promise<void> {
+  /** `note` vai junto para o agente sem aparecer na conversa (ex.: instrução do modo voz). */
+  async prompt(text: string, attachments: string[] = [], note?: string): Promise<void> {
     if (!this.connection || !this.acpSessionId) throw new Error('Sessão ainda não está pronta.')
     this.emit({
       type: 'user_message',
@@ -182,7 +183,10 @@ export class AgentSession {
     try {
       const result = await this.connection.agent.request(acp.methods.agent.session.prompt, {
         sessionId: this.acpSessionId,
-        prompt: [{ type: 'text', text }, ...attachments.map((path) => this.attachmentBlock(path))],
+        prompt: [
+          { type: 'text', text: note ? `${text}\n\n${note}` : text },
+          ...attachments.map((path) => this.attachmentBlock(path)),
+        ],
       })
       this.emit({ type: 'turn_end', stopReason: result.stopReason })
       this.setStatus('ready')

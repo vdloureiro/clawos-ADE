@@ -2,6 +2,15 @@ import { z } from 'zod'
 import { agentStateLabel, type OrgAgent } from '@shared/org'
 import type { McpServerConfig } from '@shared/project'
 import type { SessionRole } from '@shared/types'
+import {
+  describeSchedule,
+  normalizeSchedule,
+  OUTCOME_LABEL,
+  parseDays,
+  type Routine,
+  type RoutineInput,
+  type RoutineSchedule,
+} from '@shared/routines'
 import type { ClawosTool } from '../clawos/tools'
 import type { OrgManager } from './OrgManager'
 
@@ -27,6 +36,13 @@ export interface OrgToolDeps {
   caller: (sessionId: string) => { role: SessionRole | null; projectId: string }
   /** O que dá para montar junto com um projeto novo (conexões e hospedagem). */
   setup?: ProjectSetup
+  /** Rotinas agendadas (o maestro cria e gerencia). */
+  routines?: {
+    list: () => Routine[]
+    save: (input: RoutineInput) => Routine
+    runNow: (id: string) => Promise<Routine>
+    delete: (id: string) => void
+  }
   /** Pergunta ao usuário pela caixa de decisões (aprovação do plano). */
   askUser: (
     sessionId: string,
@@ -55,6 +71,38 @@ export interface ProjectSetup {
 }
 
 const APPROVE = 'Aprovar o plano'
+const APPROVE_ROUTINE = 'Criar a rotina'
+const APPROVE_CHANGE = 'Aprovar a mudança'
+
+const SCHEDULE_INPUT = {
+  frequency: z
+    .enum(['daily', 'weekly', 'interval'])
+    .describe('daily = todo dia; weekly = dias da semana escolhidos; interval = a cada N horas'),
+  time: z.string().optional().describe('Horário local HH:MM (para daily e weekly)'),
+  days: z
+    .array(z.string())
+    .optional()
+    .describe('Dias da semana para weekly: seg, ter, qua, qui, sex, sab, dom'),
+  every_hours: z.number().optional().describe('Intervalo em horas (para interval), de 1 a 168'),
+}
+
+/** Monta o agendamento a partir dos argumentos da ferramenta. */
+function scheduleFrom(args: Record<string, unknown>): RoutineSchedule {
+  const frequency = args['frequency'] as RoutineSchedule['kind']
+  const time = (args['time'] as string | undefined) ?? ''
+  if (frequency === 'interval')
+    return normalizeSchedule({ kind: 'interval', hours: Number(args['every_hours'] ?? 0) })
+  if (!time) throw new Error('Informe o horário (time) no formato HH:MM.')
+  if (frequency === 'weekly')
+    return normalizeSchedule({
+      kind: 'weekly',
+      time,
+      days: parseDays((args['days'] as string[] | undefined) ?? []),
+    })
+  return normalizeSchedule({ kind: 'daily', time })
+}
+
+const error = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 const line = (agent: OrgAgent): string =>
   `- ${agent.name}: ${agentStateLabel(agent)}` +
@@ -300,6 +348,8 @@ export function orgTools(deps: OrgToolDeps): {
     },
   )
 
+  if (deps.routines) maestro.push(...routineTools(deps, deps.routines))
+
   const manager: ClawosTool[] = [
     {
       name: 'team',
@@ -405,4 +455,186 @@ export function orgTools(deps: OrgToolDeps): {
   ]
 
   return { maestro, manager, reviewer }
+}
+
+/**
+ * Rotinas agendadas, pelo maestro. Criar (ou mudar o que a rotina faz) pede a aprovação do
+ * usuário: ela vai trabalhar sem ninguém olhando. Pausar, religar e rodar agora não pedem.
+ */
+function routineTools(
+  deps: OrgToolDeps,
+  routines: NonNullable<OrgToolDeps['routines']>,
+): ClawosTool[] {
+  const find = (ref: string): Routine => {
+    const all = routines.list()
+    const wanted = ref.trim().toLowerCase()
+    const found =
+      all.find((r) => r.id === ref) ??
+      all.find((r) => r.title.toLowerCase() === wanted) ??
+      all.find((r) => r.title.toLowerCase().includes(wanted))
+    if (!found)
+      throw new Error(
+        `Rotina não encontrada: "${ref}". Rotinas: ${all.map((r) => r.title).join(', ') || 'nenhuma'}.`,
+      )
+    return found
+  }
+  const projectName = (id: string): string => {
+    try {
+      return deps.org.findProject(id).name
+    } catch {
+      return 'projeto removido'
+    }
+  }
+
+  return [
+    {
+      name: 'list_routines',
+      description:
+        'Lista as rotinas agendadas (trabalhos que rodam sozinhos num horário recorrente): projeto, horário, se está ligada e o resultado da última execução.',
+      input: {},
+      run: () => {
+        const all = routines.list()
+        if (all.length === 0) return 'Nenhuma rotina agendada.'
+        return all
+          .map(
+            (r) =>
+              `- "${r.title}" (${projectName(r.projectId)}): ${describeSchedule(r.schedule).toLowerCase()}, ${r.enabled ? 'ligada' : 'pausada'}` +
+              (r.lastOutcome
+                ? `; última execução: ${OUTCOME_LABEL[r.lastOutcome].toLowerCase()}`
+                : '') +
+              `\n  Pedido: ${r.prompt.slice(0, 200)}`,
+          )
+          .join('\n')
+      },
+    },
+    {
+      name: 'create_routine',
+      description:
+        'Agenda um trabalho recorrente: na hora marcada, o Clawos entrega o pedido ao Gerente do projeto, sem ninguém pedir. Use quando o usuário quiser algo "todo dia", "toda segunda", "a cada N horas". O usuário aprova a rotina antes de ela valer. As rotinas só rodam com o Clawos aberto.',
+      input: {
+        project: z.string().describe('Nome do projeto'),
+        title: z.string().describe('Título curto da rotina, ex.: "Erros do PostHog"'),
+        request: z
+          .string()
+          .describe(
+            'O pedido que o Gerente recebe a cada execução, completo e autossuficiente: o que verificar e o que fazer com o que encontrar',
+          ),
+        ...SCHEDULE_INPUT,
+      },
+      run: async (args, caller) => {
+        let schedule: RoutineSchedule
+        let project
+        try {
+          project = deps.org.findProject(args['project'] as string)
+          schedule = scheduleFrom(args)
+        } catch (e) {
+          return error(e)
+        }
+        const title = (args['title'] as string).trim()
+        const request = (args['request'] as string).trim()
+        const answer = await deps.askUser(caller.sessionId, {
+          question: `Criar a rotina "${title}" no projeto "${project.name}"?`,
+          options: [APPROVE_ROUTINE, 'Não criar'],
+          context: [
+            `• Quando: ${describeSchedule(schedule).toLowerCase()}`,
+            `• Pedido ao Gerente: ${request}`,
+            '',
+            'Ela roda sozinha, dentro da autonomia do projeto, e o resultado de cada execução chega em Decisões.',
+          ].join('\n'),
+        })
+        if (answer === null) return 'O usuário não respondeu. A rotina não foi criada.'
+        if (answer !== APPROVE_ROUTINE)
+          return `O usuário não aprovou a rotina como proposta. Resposta dele: ${answer}`
+        try {
+          const routine = routines.save({
+            projectId: project.id,
+            title,
+            prompt: request,
+            schedule,
+            enabled: true,
+          })
+          return `Rotina "${routine.title}" criada: ${describeSchedule(routine.schedule).toLowerCase()}, no projeto "${project.name}".`
+        } catch (e) {
+          return error(e)
+        }
+      },
+    },
+    {
+      name: 'update_routine',
+      description:
+        'Altera uma rotina: pausar ou religar (`enabled`), mudar o horário, o pedido ou o título, ou apagar (`delete`). Pausar e religar valem na hora; mudar o que ela faz, o horário ou apagar pede a aprovação do usuário.',
+      input: {
+        routine: z.string().describe('Título da rotina (veja list_routines)'),
+        enabled: z.boolean().optional().describe('false pausa, true religa'),
+        title: z.string().optional(),
+        request: z.string().optional().describe('Novo pedido ao Gerente'),
+        frequency: SCHEDULE_INPUT.frequency.optional(),
+        time: SCHEDULE_INPUT.time,
+        days: SCHEDULE_INPUT.days,
+        every_hours: SCHEDULE_INPUT.every_hours,
+        delete: z.boolean().optional().describe('true apaga a rotina'),
+      },
+      run: async (args, caller) => {
+        let current: Routine
+        let schedule: RoutineSchedule
+        try {
+          current = find(args['routine'] as string)
+          schedule = args['frequency'] ? scheduleFrom(args) : current.schedule
+        } catch (e) {
+          return error(e)
+        }
+        const remove = args['delete'] === true
+        const title = (args['title'] as string | undefined)?.trim() || current.title
+        const prompt = (args['request'] as string | undefined)?.trim() || current.prompt
+        const enabled = (args['enabled'] as boolean | undefined) ?? current.enabled
+        const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(current.schedule)
+        if (remove || scheduleChanged || prompt !== current.prompt) {
+          const answer = await deps.askUser(caller.sessionId, {
+            question: remove
+              ? `Apagar a rotina "${current.title}"?`
+              : `Alterar a rotina "${current.title}"?`,
+            options: [APPROVE_CHANGE, 'Deixar como está'],
+            context: remove
+              ? 'A rotina e o histórico dela são apagados.'
+              : [
+                  scheduleChanged
+                    ? `• Quando: ${describeSchedule(schedule).toLowerCase()} (antes: ${describeSchedule(current.schedule).toLowerCase()})`
+                    : '',
+                  prompt !== current.prompt ? `• Novo pedido ao Gerente: ${prompt}` : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+          })
+          if (answer !== APPROVE_CHANGE)
+            return `O usuário não aprovou a mudança. Resposta dele: ${answer ?? 'sem resposta'}`
+        }
+        try {
+          if (remove) {
+            routines.delete(current.id)
+            return `Rotina "${current.title}" apagada.`
+          }
+          const saved = routines.save({ ...current, title, prompt, schedule, enabled })
+          return `Rotina "${saved.title}": ${describeSchedule(saved.schedule).toLowerCase()}, ${saved.enabled ? 'ligada' : 'pausada'}.`
+        } catch (e) {
+          return error(e)
+        }
+      },
+    },
+    {
+      name: 'run_routine',
+      description:
+        'Roda uma rotina agora, fora do horário: entrega o pedido dela ao Gerente do projeto. Não muda a próxima execução agendada.',
+      input: { routine: z.string().describe('Título da rotina') },
+      run: async (args) => {
+        try {
+          const routine = await routines.runNow(find(args['routine'] as string).id)
+          return routine.lastOutcome === 'delivered'
+            ? `Rotina "${routine.title}" entregue ao Gerente. O relato chega quando ele terminar.`
+            : `A rotina "${routine.title}" não rodou agora (${OUTCOME_LABEL[routine.lastOutcome ?? 'error'].toLowerCase()}).`
+        } catch (e) {
+          return error(e)
+        }
+      },
+    },
+  ]
 }

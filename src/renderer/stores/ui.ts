@@ -10,6 +10,7 @@ export type MainView =
   | { kind: 'office' }
   | { kind: 'decisions' }
   | { kind: 'maestro' }
+  | { kind: 'routines' }
 
 const TASKS_PANEL_KEY = 'clawos.tasksPanelOpen'
 
@@ -47,6 +48,9 @@ interface UiState {
   /** Terminal integrado aberto, por projeto (como o painel de terminal do VS Code). */
   terminalOpen: Record<string, boolean>
   toggleTerminal: (projectId: string, open?: boolean) => void
+  /** Tela do maestro em modo voz (em vez do chat de texto). */
+  maestroVoice: boolean
+  setMaestroVoice: (on: boolean) => void
   /** Painel lateral direito com as tarefas do projeto, ao lado das conversas. */
   tasksPanelOpen: boolean
   toggleTasksPanel: (open?: boolean) => void
@@ -74,6 +78,8 @@ export const useUiStore = create<UiState>((set) => ({
     set((s) => ({
       terminalOpen: { ...s.terminalOpen, [projectId]: open ?? !s.terminalOpen[projectId] },
     })),
+  maestroVoice: false,
+  setMaestroVoice: (maestroVoice) => set({ maestroVoice }),
   tasksPanelOpen: savedTasksPanel(),
   toggleTasksPanel: (open) =>
     set((s) => {

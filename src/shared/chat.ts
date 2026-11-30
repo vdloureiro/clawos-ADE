@@ -286,6 +286,8 @@ export interface StatusReport {
   question?: string
   /** Parecer do Revisor, quando a entrega passou por revisão. */
   review?: string
+  /** Título da rotina agendada que gerou este relato (só para ler e marcar como lido). */
+  routine?: string
 }
 
 /**
@@ -305,6 +307,8 @@ export interface Decision {
   item?: Extract<ChatItem, { kind: 'permission' | 'secret' | 'question' }>
   /** Aviso de estado do agente. `done` é uma entrega para revisar. */
   report?: StatusReport
+  /** Rotina cujo horário passou com o Clawos fechado: rodar agora ou pular. */
+  missedRoutine?: { routineId: string; title: string; dueAt: number; schedule: string }
 }
 
 /** A decisão trava o agente (ele está parado esperando)? Entregas prontas não travam. */
