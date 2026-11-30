@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0
+
+- **Escritório virtual**: a Mesa deu lugar a um escritório em pixel art (item "Escritório" na barra lateral, ou ⌘⇧M). A sala do maestro e uma sala por projeto, com o gerente e os agentes de função nas suas mesas. Cada um mostra a função e o estado: trabalhando, livre, esperando você, chegando ou parado. Clicar num agente abre o chat dele ao lado, para ver o que está fazendo e pedir algo direto. Um painel no canto conta agentes e projetos em atividade. O visual segue o tema do app (preto ou branco, pontilhado como um canvas), com o laranja da marca destacando quem lidera e quem está em atividade.
+- A Mesa (conversas arrastadas de vários projetos) foi removida.
+
 ## 0.14.0
 
 - **Maestro**: um agente acima de todos os projetos, com tela própria (no topo da barra lateral). Você pede a ele; ele descobre de qual projeto é, entrega ao gerente do projeto e fica livre para o próximo pedido, mesmo de outro projeto. Ao lado da conversa, o quadro da equipe mostra quem está trabalhando em qual projeto.

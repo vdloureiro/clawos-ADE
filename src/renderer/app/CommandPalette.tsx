@@ -3,7 +3,7 @@ import { Command } from 'cmdk'
 import {
   FolderPlus,
   Inbox,
-  LayoutDashboard,
+  Building2,
   ListTodo,
   PanelRight,
   MessageSquare,
@@ -78,8 +78,11 @@ export function CommandPalette() {
             <Command.Item className={item} onSelect={run(() => setView({ kind: 'decisions' }))}>
               <Inbox className="size-4" /> Decisões (o que espera você)
             </Command.Item>
-            <Command.Item className={item} onSelect={run(() => setView({ kind: 'mesa' }))}>
-              <LayoutDashboard className="size-4" /> Abrir a Mesa (conversas de vários projetos)
+            <Command.Item className={item} onSelect={run(() => setView({ kind: 'maestro' }))}>
+              <Sparkles className="size-4" /> Maestro (pedir e ver a equipe)
+            </Command.Item>
+            <Command.Item className={item} onSelect={run(() => setView({ kind: 'office' }))}>
+              <Building2 className="size-4" /> Escritório (todos os agentes à vista)
             </Command.Item>
             {activeProject && (
               <Command.Item

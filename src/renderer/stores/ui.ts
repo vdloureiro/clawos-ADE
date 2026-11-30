@@ -2,31 +2,16 @@ import { create } from 'zustand'
 
 /**
  * O que a área principal mostra: os painéis de chat do projeto, uma lista de tarefas ou
- * a Mesa (conversas de vários projetos lado a lado).
+ * o escritório virtual, o maestro ou a caixa de decisões.
  */
 export type MainView =
   | { kind: 'chat' }
   | { kind: 'tasks'; projectId: string | null }
-  | { kind: 'mesa' }
+  | { kind: 'office' }
   | { kind: 'decisions' }
   | { kind: 'maestro' }
 
 const TASKS_PANEL_KEY = 'clawos.tasksPanelOpen'
-
-/** Layout salvo da Mesa (dockview serializado). */
-export const MESA_LAYOUT_KEY = 'clawos.mesa.layout'
-
-/** Conversas na Mesa salva, para o contador aparecer antes de ela ser aberta. */
-function savedMesaSessions(): string[] {
-  try {
-    const layout = JSON.parse(localStorage.getItem(MESA_LAYOUT_KEY) ?? 'null') as {
-      panels?: Record<string, unknown>
-    } | null
-    return Object.keys(layout?.panels ?? {}).filter((id) => !id.startsWith('file:'))
-  } catch {
-    return []
-  }
-}
 
 function savedTasksPanel(): boolean {
   try {
@@ -65,9 +50,6 @@ interface UiState {
   /** Painel lateral direito com as tarefas do projeto, ao lado das conversas. */
   tasksPanelOpen: boolean
   toggleTasksPanel: (open?: boolean) => void
-  /** Conversas abertas na Mesa (contador da barra lateral e barra da Mesa). */
-  mesaSessions: string[]
-  setMesaSessions: (ids: string[]) => void
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -103,11 +85,4 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return { tasksPanelOpen: next }
     }),
-  mesaSessions: savedMesaSessions(),
-  setMesaSessions: (ids) =>
-    set((s) =>
-      s.mesaSessions.length === ids.length && s.mesaSessions.every((id, i) => id === ids[i])
-        ? s
-        : { mesaSessions: ids },
-    ),
 }))

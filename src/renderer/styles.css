@@ -253,3 +253,128 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
+
+/* ------------------------------------------------------------------------- */
+/* Escritório virtual (pixel art). Segue o tema do app: papel preto ou branco, pontilhado
+   como um canvas, com traço na cor do texto e o laranja da marca como único destaque. */
+.clawos-office {
+  --office-ink: var(--foreground);
+  --office-paper: var(--background);
+  --office-dim: var(--muted-foreground);
+  --office-orange: #f26b3a;
+  --office-orange-soft: #ff9a5c;
+  --office-line: color-mix(in oklab, var(--foreground) 82%, transparent);
+  --office-faint: color-mix(in oklab, var(--foreground) 7%, transparent);
+  background:
+    radial-gradient(
+        circle,
+        color-mix(in oklab, var(--foreground) 22%, transparent) 1px,
+        transparent 1.6px
+      )
+      0 0 / 24px 24px,
+    var(--office-paper);
+  color: var(--office-ink);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+/* Sala: uma folha do mesmo papel, com contorno e sombra dura de pixel. */
+.clawos-office .office-room {
+  border: 3px solid var(--office-line);
+  box-shadow: 6px 6px 0 var(--office-faint);
+  /* Piso: um quadriculado bem leve, só para a sala se destacar do canvas pontilhado. */
+  background:
+    repeating-conic-gradient(
+        color-mix(in oklab, var(--foreground) 3.5%, transparent) 0% 25%,
+        transparent 0% 50%
+      )
+      0 0 / 40px 40px,
+    var(--office-paper);
+}
+.clawos-office .office-room.maestro-room {
+  border-color: var(--office-orange);
+  box-shadow: 6px 6px 0 color-mix(in oklab, var(--office-orange) 28%, transparent);
+}
+/* Plaquinhas: sem cantos arredondados, traço de 2px. */
+.clawos-office .office-plate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 2px solid var(--office-line);
+  background: var(--office-paper);
+  color: var(--office-ink);
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 14px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+/* Nome da função: invertido (tinta cheia), para ser o que se lê primeiro. */
+.clawos-office .office-plate.office-name {
+  background: var(--office-ink);
+  color: var(--office-paper);
+  border-color: var(--office-ink);
+}
+/* Estado: o laranja marca quem está em atividade; o resto fica neutro. */
+.clawos-office .office-plate[data-mood='working'] {
+  border-color: var(--office-orange);
+  color: var(--office-orange);
+}
+.clawos-office .office-plate[data-mood='waiting'] {
+  border-color: var(--office-orange);
+  background: var(--office-orange);
+  color: #111;
+}
+.clawos-office .office-plate[data-mood='idle'],
+.clawos-office .office-plate[data-mood='starting'] {
+  color: var(--office-dim);
+}
+.clawos-office .office-plate[data-mood='asleep'] {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+  color: var(--office-dim);
+}
+.clawos-office .office-plate[data-mood='error'] {
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+.clawos-office .office-station {
+  outline: none;
+  transition: transform 80ms steps(2);
+}
+.clawos-office .office-station:hover,
+.clawos-office .office-station:focus-visible {
+  transform: translateY(-2px);
+}
+/* Tapete embaixo da estação: dá fundo aos sprites nos dois temas. */
+.clawos-office .office-spot {
+  background: var(--office-faint);
+}
+.clawos-office .office-station[data-selected='true'] .office-spot {
+  box-shadow: 0 0 0 3px var(--office-orange);
+}
+.clawos-office .office-station:hover .office-spot {
+  background: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+@keyframes office-blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+.clawos-office .office-blink {
+  animation: office-blink 0.9s steps(2, jump-none) infinite;
+}
+@keyframes office-float {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.clawos-office .office-float {
+  animation: office-float 1.6s steps(3) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .clawos-office .office-blink,
+  .clawos-office .office-float {
+    animation: none;
+  }
+}

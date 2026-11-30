@@ -15,36 +15,6 @@ import { panelState, remapLayout } from './layout'
 const apis = new Map<string, DockviewApi>()
 const pending = new Map<string, { sessionId: string; groupId?: string }[]>()
 
-/**
- * Id do dock da Mesa: conversas de vários projetos lado a lado. Fica no mesmo mapa dos
- * docks de projeto, então presets, arquivos e fechamento funcionam igual nos dois.
- */
-export const MESA_DOCK = '__mesa__'
-
-/** Tipo de dado do arraste de uma conversa da barra lateral para a Mesa. */
-export const SESSION_DRAG_MIME = 'application/x-clawos-session'
-
-export interface SessionDragData {
-  projectId: string
-  sessionId: string
-}
-
-export function readSessionDrag(data: DataTransfer | null): SessionDragData | null {
-  const raw = data?.getData(SESSION_DRAG_MIME)
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw) as Partial<SessionDragData>
-    return parsed.projectId && parsed.sessionId
-      ? { projectId: parsed.projectId, sessionId: parsed.sessionId }
-      : null
-  } catch {
-    return null
-  }
-}
-
-export const isSessionDrag = (data: DataTransfer | null): boolean =>
-  Boolean(data?.types.includes(SESSION_DRAG_MIME))
-
 export function registerDock(projectId: string, api: DockviewApi): void {
   apis.set(projectId, api)
   for (const item of pending.get(projectId) ?? []) placePanel(api, item.sessionId, item.groupId)
@@ -236,68 +206,9 @@ export function closeActiveFilePanel(projectId: string): boolean {
   return true
 }
 
-/** Remove o painel de uma sessão apagada, se estiver aberto (no projeto e na Mesa). */
+/** Remove o painel de uma sessão apagada, se estiver aberto. */
 export function removeSessionPanel(projectId: string, sessionId: string): void {
   apis.get(projectId)?.getPanel(sessionId)?.api.close()
-  apis.get(MESA_DOCK)?.getPanel(sessionId)?.api.close()
-}
-
-// ---------------------------------------------------------------------------
-// Mesa
-
-export type MesaDropPosition = 'left' | 'right' | 'top' | 'bottom' | 'center'
-
-const DIRECTION = {
-  left: 'left',
-  right: 'right',
-  top: 'above',
-  bottom: 'below',
-  center: 'within',
-} as const
-
-/**
- * Coloca uma conversa na Mesa. Sem `target`, entra no grupo ativo; com `target`, segue
- * o ponto onde foi solta (dividindo o grupo para o lado indicado).
- */
-export async function addToMesa(
-  sessionId: string,
-  target?: { groupId?: string; position: MesaDropPosition },
-): Promise<void> {
-  useUiStore.getState().setView({ kind: 'mesa' })
-  await useSessionsStore.getState().load(sessionId)
-  const api = apis.get(MESA_DOCK)
-  if (!api) {
-    pending.set(MESA_DOCK, [...(pending.get(MESA_DOCK) ?? []), { sessionId }])
-    return
-  }
-  const existing = api.getPanel(sessionId)
-  if (existing) {
-    existing.api.setActive()
-    return
-  }
-  const state = panelState(sessionId, sessionTitle)
-  const group = target?.groupId ? api.getGroup(target.groupId) : undefined
-  const direction = DIRECTION[target?.position ?? 'center']
-  api.addPanel({
-    id: state.id,
-    component: state.contentComponent!,
-    tabComponent: state.tabComponent,
-    params: state.params,
-    title: state.title,
-    position: group
-      ? { referenceGroup: group.id, direction }
-      : direction !== 'within'
-        ? { direction }
-        : api.activeGroup
-          ? { referenceGroup: api.activeGroup.id }
-          : undefined,
-  })
-}
-
-/** Quantas conversas estão na Mesa agora (0 se ela ainda não foi aberta). */
-export function mesaSessionIds(): string[] {
-  const api = apis.get(MESA_DOCK)
-  return api ? api.panels.filter((p) => !isFilePanel(p.id)).map((p) => p.id) : []
 }
 
 // ---------------------------------------------------------------------------

@@ -1,12 +1,5 @@
 import type { AppCommand } from '@shared/ipc'
-import {
-  closeActiveFilePanel,
-  closeSessionPanel,
-  getDock,
-  MESA_DOCK,
-  newSessionInDock,
-} from '@/lib/dock'
-import { isFilePanel } from '@/lib/filePanels'
+import { closeActiveFilePanel, closeSessionPanel, newSessionInDock } from '@/lib/dock'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
 import { useThemeStore } from '@/stores/theme'
@@ -18,9 +11,6 @@ export function runCommand(command: AppCommand): void {
   const ui = useUiStore.getState()
   const projectId = projects.activeId
   const sessionId = projectId ? useSessionsStore.getState().activeByProject[projectId] : null
-  // Na Mesa, ⌘W e ⌘. valem para o painel ativo dela (não para o dock escondido do projeto).
-  const mesaPanel = ui.view.kind === 'mesa' ? getDock(MESA_DOCK)?.activePanel : undefined
-
   switch (command) {
     case 'new-agent':
       if (projectId) void newSessionInDock(projectId)
@@ -29,20 +19,10 @@ export function runCommand(command: AppCommand): void {
       void projects.add()
       return
     case 'close-panel':
-      if (ui.view.kind === 'mesa') {
-        // Tirar da Mesa não encerra o agente: a conversa continua no projeto.
-        if (mesaPanel && !closeActiveFilePanel(MESA_DOCK)) mesaPanel.api.close()
-        return
-      }
       if (projectId && closeActiveFilePanel(projectId)) return
       if (projectId && sessionId) void closeSessionPanel(projectId, sessionId)
       return
     case 'stop-agent':
-      if (ui.view.kind === 'mesa') {
-        if (mesaPanel && !isFilePanel(mesaPanel.id))
-          void window.clawos.invoke('session:cancel', mesaPanel.id)
-        return
-      }
       if (sessionId) void window.clawos.invoke('session:cancel', sessionId)
       return
     case 'palette':
@@ -67,8 +47,8 @@ export function runCommand(command: AppCommand): void {
         ui.toggleTasksPanel(true)
       } else ui.toggleTasksPanel()
       return
-    case 'open-mesa':
-      ui.setView(ui.view.kind === 'mesa' ? { kind: 'chat' } : { kind: 'mesa' })
+    case 'open-office':
+      ui.setView(ui.view.kind === 'office' ? { kind: 'chat' } : { kind: 'office' })
       return
     default: {
       const index = Number(command.replace('project-', '')) - 1
@@ -90,7 +70,7 @@ export const SHORTCUTS: [string, string][] = [
   ['⌘⇧L', 'Alternar tema claro/escuro'],
   ['⌃`', 'Abrir/fechar o terminal do projeto'],
   ['⌘⇧T', 'Abrir/recolher o painel de tarefas ao lado das conversas'],
-  ['⌘⇧M', 'Abrir/sair da Mesa (conversas de vários projetos)'],
+  ['⌘⇧M', 'Abrir/sair do escritório (todos os agentes à vista)'],
   ['Enter / ⇧Enter', 'Enviar / quebrar linha no chat'],
   ['@', 'Mencionar arquivo do projeto'],
 ]

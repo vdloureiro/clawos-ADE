@@ -224,6 +224,16 @@ O workspace deixa de ser "projetos com vários chats" e passa a ser uma empresa:
 - Pendente (etapa 5d): teto de time, pausa ao bater o limite da assinatura, pausar ou encerrar um pedido inteiro, pasta isolada automática quando dois agentes mexem no mesmo código. Hoje os agentes de um projeto trabalham na mesma pasta.
 - Atenção: os agentes seguem a política de autonomia do projeto. Num projeto sem nível definido, o gerente e os agentes pedem permissão a cada ação, e os pedidos caem em Decisões.
 
+**Estado da etapa 5c (2026-11-30)**
+
+- Escritório virtual em [OfficeView.tsx](../src/renderer/components/office/OfficeView.tsx), no lugar da Mesa (que foi removida, junto com o arrastar de conversas). Item "Escritório" na barra lateral e atalho ⌘⇧M.
+- Pixel art desenhada no código ([sprites.tsx](../src/renderer/components/office/sprites.tsx)): cada personagem e móvel é uma grade de pixels; não há imagens externas. Cada agente tem sempre a mesma aparência.
+- Sala do maestro e uma sala por projeto com equipe. Cada agente na sua mesa, com a plaquinha da função e o estado: trabalhando (digita, tela acesa), livre, esperando você (balão piscando), chegando, com erro, parado (dormindo). Gerentes usam coroa. Projetos sem equipe aparecem como "salas vazias"; clicar chama o gerente.
+- Clicar num agente abre o chat dele ao lado, para ver o que está fazendo e pedir algo. Painel de controle no canto com as contagens.
+- Verificado no app com agentes reais em estados diferentes (trabalhando, livre, esperando, parado) e com a abertura do chat pelo clique.
+- Visual na identidade do Clawos: fundo do tema (preto ou branco) pontilhado como um canvas, traço na cor do texto e o laranja da marca como único destaque (maestro, gerentes, quem está trabalhando ou esperando você). Conferido nos temas claro e escuro.
+- Diferenças em relação à imagem de referência: a vista é de frente, não isométrica, e os agentes ficam nas mesas (não andam pelo escritório).
+
 **Limites que continuam valendo**
 
 - O maestro processa uma mensagem por vez; um pedido enviado enquanto ele despacha outro entra numa fila curta.

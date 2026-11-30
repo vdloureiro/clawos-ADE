@@ -64,7 +64,7 @@ export type AppCommand =
   | 'toggle-theme'
   | 'toggle-terminal'
   | 'toggle-tasks-panel'
-  | 'open-mesa'
+  | 'open-office'
   | `project-${number}`
 
 export interface CpanelStatus {
